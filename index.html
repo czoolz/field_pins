@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#14313a">
 <title>Field Pins</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="Field Pins">
 <style>/* Leaflet 1.9.4 */
 /* required styles */
 
@@ -751,6 +754,8 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
 .ml .clr{color:#9ff0b0}.ml .blk{color:#ffb4ab}
 .hin{width:110px;font-size:16px;padding:9px;border:1px solid var(--line);border-radius:10px;margin-top:4px}
 #losChart{width:100%;min-height:170px}
+.upbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 58px);z-index:960;background:#10232a;color:#fff;border-radius:12px;padding:10px 14px;display:none;align-items:center;gap:10px;box-shadow:0 4px 14px rgba(0,0,0,.3);font-size:14px}
+.upbar span{flex:1}.upbar button{background:#fff;color:#0b5d63;font-weight:700;border-radius:8px;height:36px;padding:0 14px}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -820,6 +825,9 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
   <div class="grab"></div>
   <h2>Pins <span class="small" id="lCount"></span><button class="x" data-close>×</button></h2>
   <div class="list" id="lItems"></div>
+  <label class="f">App</label>
+  <div class="btns" style="margin-top:0"><button class="btn" id="updateBtn">Check for updates</button></div>
+  <p class="small" id="versionInfo" style="margin:6px 0 0"></p>
   <label class="f">Distance units</label>
   <div class="btns" style="margin-top:0" id="unitBtns"><button class="btn" data-u="ft">Feet / miles</button><button class="btn" data-u="m">Meters / km</button></div>
   <label class="f">Backup &amp; restore</label>
@@ -909,9 +917,10 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
 </div>
 
 <div class="aim" id="aimRead"></div>
+<div class="upbar" id="updateBar"><span id="updateText"></span><button id="updateNow">Update</button></div>
 <div class="toast" id="toast"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="leaflet.js"></script>
 <script>
 {
 const PREVIEW=false; // true = no GPS/tiles: simulated location on a coordinate grid
@@ -1572,6 +1581,35 @@ $('bnOk').onclick=()=>{const ll=parseLL($('bnInput').value);if(!ll)return toast(
   toast(rot>5?`Aligned, but the points disagree by ${Math.round(rot)}°. Check you copied the right spots`:'Lined up! Pins on the backdrop now have real coordinates');};
 $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 
+
+// ---- app install + updates (same scheme as Exercise Tracker)
+// version.json on the site says which version is newest. Updating clears the saved copy
+// of the app's files and reloads; pins (stored separately) are never touched.
+const APP_VERSION="1.0.0";
+const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
+  for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
+async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
+let pendingUpdate=null;
+async function checkForUpdates(manual){
+  if(PREVIEW){if(manual)toast('Updates work in the installed app');return;}
+  if(!navigator.onLine){if(manual)toast('You’re offline. Connect and try again.');return;}
+  if(manual)$('versionInfo').textContent='Checking…';
+  try{const latest=await latestVersion();
+    if(isNewer(latest.version,APP_VERSION)){if(manual){closeSheets();applyUpdate(latest);}else{pendingUpdate=latest;$('updateText').textContent=`Version ${latest.version} is available`;$('updateBar').style.display='flex';}}
+    else if(manual){$('versionInfo').textContent=`Version ${APP_VERSION} · up to date`;toast(`You’re up to date (version ${APP_VERSION})`);}
+  }catch(e){if(manual){$('versionInfo').textContent=`Version ${APP_VERSION}`;toast('Couldn’t check for updates. Try again later.');}}}
+async function applyUpdate(latest){toast('Updating…');
+  try{sessionStorage.setItem('updatedTo',JSON.stringify(latest));}catch(e){}
+  try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg)await reg.update();
+    if(window.caches)await Promise.all((await caches.keys()).map(k=>caches.delete(k)));}catch(e){}
+  location.reload();}
+$('updateBtn').onclick=()=>checkForUpdates(true);
+$('updateNow').onclick=()=>{if(pendingUpdate)applyUpdate(pendingUpdate);};
+(()=>{let v=null;try{v=JSON.parse(sessionStorage.getItem('updatedTo')||'null');sessionStorage.removeItem('updatedTo');}catch(e){}
+  if(v)setTimeout(()=>toast(`Updated to version ${APP_VERSION}${v.notes?': '+v.notes:''}`),600);})();
+$('versionInfo').textContent=`Version ${APP_VERSION}`;
+if(!PREVIEW&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+setTimeout(()=>checkForUpdates(false),1500);  // quiet check each time the app opens
 render();
 if(state.pins.length&&firstFix){map.fitBounds(L.latLngBounds(state.pins.map(p=>[p.lat,p.lng])).pad(.3));}
 }

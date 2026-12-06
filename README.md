@@ -1,1 +1,26 @@
-# field_pins
+# Field Pins (phone)
+
+Drop labeled, color-coded pins at your GPS location, aim view cones, connect same-color pins
+with measured lines, check line of sight, and switch on map layers (satellite, LiDAR terrain,
+contours, leaf-off photos, wetlands, streams, land cover, property lines, public land).
+Pins are stored on the phone only. The app opens offline once installed; map images need a signal.
+
+**Open:** https://czoolz.github.io/field_pins/
+- **Android:** Chrome → ⋮ → Install app.
+- **iPhone:** Safari → Share → Add to Home Screen.
+Allow location when asked. On iPhone, compass aiming asks for motion access the first time.
+
+- **Drop pin here**: pin at your GPS spot. **Press and hold** the map (or right-click on a
+  computer) to place a pin anywhere; keep holding and drag to aim and stretch its cone.
+- **Tap a pin** to label, color, connect it to same-color pins, or open More options.
+- **Connected pins** face each other and get a measured line; tap the line for line of sight.
+- **Ruler button** (or right-click → Measure distance): measure a multi-point path.
+- **Map**: background and layers. **Backdrop**: lay a screenshot under your pins.
+- **☰ → Download backup / Copy as text / Load text**: move pins between phones or browsers.
+- **☰ → Check for updates**: installs a newer version and restarts. The app also checks
+  quietly when it opens and shows an "Update available" bar. Updating never touches your pins.
+
+Your pins never go to GitHub: this repository holds only the app's code.
+
+**Releasing a new version:** bump `APP_VERSION` in `index.html`, `version` (and `notes`)
+in `version.json`, and `VERSION` in `sw.js`, then push.
