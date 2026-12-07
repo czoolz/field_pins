@@ -16,7 +16,11 @@ Allow location when asked. On iPhone, compass aiming asks for motion access the 
 - **Connected pins** face each other and get a measured line; tap the line for line of sight.
 - **Ruler button** (or right-click → Measure distance): measure a multi-point path.
 - **Map**: background and layers. **Backdrop**: lay a screenshot under your pins.
-- **☰ → Download backup / Copy as text / Load text**: move pins between phones or browsers.
+- **☰ → Share backup / Copy as text / Load text**: back up pins, or move them between phones or browsers.
+- **☰ → Export for other maps**: Google Earth (KML), GPS (GPX), GIS (GeoJSON) or spreadsheet (CSV),
+  with labels, colors, elevation, cones, connections, GPS accuracy and notes.
+- Pins are saved twice on the phone (a main copy and a second copy that restores the first if it's lost),
+  and the app asks the phone to protect its storage. Back up anyway: clearing browser data removes both.
 - **☰ → Check for updates**: installs a newer version and restarts. The app also checks
   quietly when it opens and shows an "Update available" bar. Updating never touches your pins.
 

@@ -760,19 +760,24 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
 .cl{font:600 10px system-ui,-apple-system,sans-serif;fill:#6b4310;stroke:#fff;stroke-width:3px;stroke-opacity:.9;paint-order:stroke;stroke-linejoin:round;text-anchor:middle;dominant-baseline:central}
 .cl.ix{font-weight:700;font-size:10.5px;fill:#5a3508}
 /* compact, see-through pin panel */
-#edit{max-height:min(42vh,400px);background:rgba(255,255,255,.80);-webkit-backdrop-filter:blur(12px) saturate(1.3);backdrop-filter:blur(12px) saturate(1.3);padding-top:4px;padding-bottom:0;overscroll-behavior:contain;transition:transform .22s ease,background .15s}
+#edit{max-height:min(42vh,400px);background:rgba(255,255,255,.30);-webkit-backdrop-filter:blur(1.5px);backdrop-filter:blur(1.5px);padding-top:4px;padding-bottom:0;overscroll-behavior:contain;transition:transform .22s ease,background .15s}
 #edit .grab{margin:2px auto 6px}
-#edit h2{position:sticky;top:-4px;z-index:2;margin:0 -16px 8px;padding:6px 16px 6px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);font-size:17px}
+#edit h2{position:sticky;top:-4px;z-index:2;margin:0 -16px 8px;padding:6px 16px 6px;background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font-size:17px;border-bottom:1px solid rgba(16,35,42,.08)}
 #edit h2 .x{width:32px;height:32px}
 #edit input[type=text]{padding:9px 11px}
 #edit label.f{margin:10px 0 4px}
 #edit .sw{width:30px;height:30px}#edit .swatches{gap:8px}
 #edit .pp{height:34px}
-#edit .efoot{position:sticky;bottom:0;z-index:2;margin:10px -16px 0;padding:8px 16px calc(env(safe-area-inset-bottom) + 10px);background:rgba(255,255,255,.78);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid rgba(16,35,42,.08)}
+#edit .efoot{position:sticky;bottom:0;z-index:2;margin:10px -16px 0;padding:8px 16px calc(env(safe-area-inset-bottom) + 10px);background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-top:1px solid rgba(16,35,42,.08)}
 #edit .efoot .btn{height:40px}
 #edit .row .v{white-space:nowrap;min-width:72px}
-#edit.peek{background:rgba(255,255,255,.18);-webkit-backdrop-filter:none;backdrop-filter:none}
-#edit.peek h2,#edit.peek .efoot{background:rgba(255,255,255,.25)}
+#edit h2,#edit label.f,#edit .small,#edit .row,#edit .v{text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 6px rgba(255,255,255,.9)}
+#edit label.f{color:#22363d;font-weight:600}#edit .small{color:#22363d}
+#edit input[type=text],#edit textarea,#edit input[type=number]{background:rgba(255,255,255,.82)}
+#edit .btn:not(.pri){background:rgba(238,242,243,.88)}#edit .pp{background:rgba(255,255,255,.85)}
+#edit.peek{background:rgba(255,255,255,.08);-webkit-backdrop-filter:none;backdrop-filter:none}
+#edit.peek h2,#edit.peek .efoot{background:rgba(255,255,255,.5)}
+body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 #edit.peek *:not(input):not(.row):not(#eMore):not(.v){text-shadow:0 0 3px #fff,0 0 3px #fff}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
@@ -823,6 +828,8 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
     <div class="row"><span class="small" style="width:70px">Length</span><input type="range" id="eLen" min="10" max="2000" step="10"><span class="v" id="eLenV"></span></div>
     <div class="btns" style="margin-top:8px"><button class="btn" id="aimBtn">Aim with phone compass</button></div>
     <p class="small" style="margin:6px 0 0">Width 0 hides the cone. For compass aiming, hold the phone flat and point its top where the pin faces.</p>
+    <label class="f" for="eNotes">Notes</label>
+    <textarea id="eNotes" rows="3" placeholder="What you saw, conditions, follow-up…" style="height:auto;font:15px/1.4 system-ui,sans-serif"></textarea>
     <label class="f" for="eEye">Height above ground for line of sight (eye level or stand height, <span class="hunit">ft</span>)</label>
     <input type="number" id="eEye" min="0" max="200" step="0.5" inputmode="decimal" style="width:120px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px">
     <p class="small" id="eCoords" style="margin-top:14px"></p>
@@ -848,9 +855,19 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
   <p class="small" id="versionInfo" style="margin:6px 0 0"></p>
   <label class="f">Distance units</label>
   <div class="btns" style="margin-top:0" id="unitBtns"><button class="btn" data-u="ft">Feet / miles</button><button class="btn" data-u="m">Meters / km</button></div>
+  <label class="f">Your saved data</label>
+  <p class="small" id="storeInfo" style="margin:0"></p>
+  <label class="f">Export for other maps</label>
+  <div class="btns" style="margin-top:0">
+    <button class="btn" id="expKML">Google Earth (KML)</button>
+    <button class="btn" id="expGPX">GPS (GPX)</button>
+    <button class="btn" id="expGeo">GIS (GeoJSON)</button>
+    <button class="btn" id="expCSV">Spreadsheet (CSV)</button>
+  </div>
+  <p class="small" style="margin:6px 0 0">Includes labels, colors, elevation, cones, connections, GPS accuracy and notes. On a phone these open the share menu (Google Drive, email, Files).</p>
   <label class="f">Backup &amp; restore</label>
   <div class="btns" style="margin-top:0">
-    <button class="btn" id="exportBtn">Download backup</button>
+    <button class="btn" id="exportBtn">Share backup</button>
     <button class="btn" id="copyBtn">Copy as text</button>
     <label class="btn" style="display:inline-flex;align-items:center">Load backup<input type="file" id="importFile" accept=".json,application/json" hidden></label>
   </div>
@@ -945,8 +962,10 @@ const PREVIEW=false; // true = no GPS/tiles: simulated location on a coordinate 
 const COLORS=[['Red','#e5322d'],['Orange','#f28a1c'],['Yellow','#f2c80f'],['Green','#2e9e4f'],['Blue','#1f6fe0'],['Purple','#8547d6'],['Pink','#e2479a'],['Black','#222a2e']];
 const KEY='fieldpins.v1';
 let state={pins:[],pairs:[]};
-try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.pins))state={pins:s.pins,pairs:s.pairs||[]};}catch(e){}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){toast('Could not save on this device');}};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.pins))state={...s,pins:s.pins,pairs:s.pairs||[]};}catch(e){}
+const save=()=>{state.savedAt=Date.now();const j=JSON.stringify(state);let ok=true;try{localStorage.setItem(KEY,j);}catch(e){ok=false;}
+  try{IDB.put('pins',j).catch(()=>{if(!ok)toast('Could not save on this device');});}catch(e){if(!ok)toast('Could not save on this device');}
+  try{storageUI();if(persisted===null||persisted===false)askPersist();}catch(e){}};
 const $=id=>document.getElementById(id);
 const toast=(m)=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200);};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -1252,7 +1271,7 @@ function render(){
     m.on('click',()=>openEdit(p.id));
     m.on('dragstart',()=>dragging=true);
     m.on('drag',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;drawOverlays();});
-    m.on('dragend',e=>{dragging=false;const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;save();render();fillElev(p);if(editId===p.id)fillEdit();});
+    m.on('dragend',e=>{dragging=false;const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;p.moved=Date.now();save();render();fillElev(p);if(editId===p.id)fillEdit();});
     markers[p.id]=m;}
 }
 
@@ -1285,7 +1304,7 @@ let lastColor=COLORS[4][1],lastSpread=60,suppressClickAt=0;
 function addPin(lat,lng,o={}){const n=state.pins.length+1;
   const p={id:uid(),lat,lng,label:'Pin '+n,color:lastColor,head:0,spread:0,len:100,t:Date.now(),...o};
   state.pins.push(p);save();render();openEdit(p.id);fillElev(p);toast(p.spread?'Pin placed · facing '+Math.round(p.head)+'° '+card(p.head):'Pin placed');}
-$('dropBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');addPin(me.lat,me.lng);};
+$('dropBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');addPin(me.lat,me.lng,{src:'gps',acc:Math.round(me.acc)});};
 
 // ---- press & hold to place; keep holding and drag to aim/stretch the cone; release to drop
 const HOLD_MS=380,MOVE_TOL=10,mc=map.getContainer(),downs=new Set();
@@ -1323,7 +1342,7 @@ addEventListener('pointermove',e=>{if(!hold||e.pointerId!==hold.id)return;const 
 function pointerEnd(e){downs.delete(e.pointerId);if(!hold||e.pointerId!==hold.id)return;
   if(!hold.active){cancelHold();return;}
   const h=hold;endHoldUI();hold=null;suppressClickAt=Date.now();
-  addPin(h.ll.lat,h.ll.lng,h.len?{head:h.head,len:h.len,spread:lastSpread}:{});}
+  addPin(h.ll.lat,h.ll.lng,h.len?{head:h.head,len:h.len,spread:lastSpread,src:'map'}:{src:'map'});}
 addEventListener('pointerup',pointerEnd);addEventListener('pointercancel',e=>{downs.delete(e.pointerId);cancelHold();});
 
 // ---- cone tip handle while editing: drag it to rotate / stretch
@@ -1339,8 +1358,8 @@ function updateTip(){const p=cur();
   tipHandle.getElement()&&(tipHandle.getElement().firstChild.style.borderColor=p.color);}
 
 // ---- sheets
-function openSheet(id){document.querySelectorAll('.sheet').forEach(s=>s.classList.toggle('open',s.id===id));}
-function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'));stopAim();editId=null;updateTip();if(typeof losMark!=='undefined'&&losMark){map.removeLayer(losMark);losMark=null;}losOpen=null;}
+function openSheet(id){document.querySelectorAll('.sheet').forEach(s=>s.classList.toggle('open',s.id===id));document.body.classList.toggle('editing',id==='edit');}
+function closeSheets(){document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('open'));document.body.classList.remove('editing');stopAim();editId=null;updateTip();if(typeof losMark!=='undefined'&&losMark){map.removeLayer(losMark);losMark=null;}losOpen=null;}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheets);
 map.on('click',e=>{if(moveMe||align.step||Date.now()-suppressClickAt<600)return;
   if(meas.on){addMeasurePt(e.latlng);return;}
@@ -1463,7 +1482,7 @@ mc.addEventListener('contextmenu',e=>{e.preventDefault();if(lastPtr!=='mouse'||a
 addEventListener('pointerdown',e=>{if(!e.target.closest('#ctx'))hideCtx();},true);
 addEventListener('keydown',e=>{if(e.key==='Escape'){hideCtx();if(meas.on)endMeasure();}});
 ctx.onclick=e=>{const a=e.target.closest('[data-a]');if(!a)return;const ll=ctx._ll;hideCtx();
-  if(a.dataset.a==='pin'){suppressClickAt=Date.now();addPin(ll.lat,ll.lng);}
+  if(a.dataset.a==='pin'){suppressClickAt=Date.now();addPin(ll.lat,ll.lng,{src:'map'});}
   if(a.dataset.a==='measure'){startMeasure();addMeasurePt(ll);}
   if(a.dataset.a==='copy'){const t=`${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`;navigator.clipboard&&navigator.clipboard.writeText(t).then(()=>toast('Copied '+t),()=>toast(t));}};
 const meas={on:false,pts:[],layer:L.layerGroup().addTo(map),ptLayer:L.layerGroup().addTo(map)};
@@ -1493,7 +1512,8 @@ map.on('zoomend',()=>{if(meas.on&&meas.pts.length>1)drawMeasureLine();});
 let editId=null;
 const cur=()=>state.pins.find(p=>p.id===editId);
 $('eColors').innerHTML=COLORS.map(([n,c])=>`<button class="sw" data-c="${c}" aria-label="${n}" style="background:${c}"></button>`).join('');
-function fillCoords(p){$('eCoords').textContent=`${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}${p.elev!=null?' · elevation '+fmtElev(p.elev):''} · dropped ${new Date(p.t).toLocaleString()}`;
+function fillCoords(p){$('eCoords').textContent=`${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} · ${p.src==='gps'?'GPS ±'+(p.acc??'?')+' m':'placed on the map'}${p.moved?' · moved by hand':''}${p.elev!=null?' · elevation '+fmtElev(p.elev):''} · dropped ${new Date(p.t).toLocaleString()}`;
+  if(document.activeElement!==$('eNotes'))$('eNotes').value=p.notes||'';
   $('eEye').value=+(units==='ft'?(p.eye??6):(p.eye??6)*0.3048).toFixed(1);document.querySelectorAll('.hunit').forEach(s=>s.textContent=units);}
 $('eEye').onchange=e=>{const p=cur();if(!p)return;const v=+e.target.value;if(!isFinite(v)||v<0)return;p.eye=units==='ft'?v:v/0.3048;save();drawOverlays();};
 function fillEdit(fromTip){const p=cur();if(!p)return;if(!fromTip)updateTip();
@@ -1531,7 +1551,7 @@ upd('head',$('eHead'));upd('spread',$('eSpread'));upd('len',$('eLen'));
 $('ePairs').onclick=e=>{const q=e.target.closest('[data-q]');if(!q)return;const a=editId,b=q.dataset.q;
   if(isPaired(a,b))state.pairs=state.pairs.filter(([x,y])=>!((x===a&&y===b)||(x===b&&y===a)));else{state.pairs.push([a,b]);for(const id of [a,b]){const q=state.pins.find(x=>x.id===id);q.manual=false;if(!q.spread)q.spread=lastSpread;}}
   save();render();fillEdit();};
-$('moveHereBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');const p=cur();p.lat=me.lat;p.lng=me.lng;save();render();fillCoords(p);toast('Moved to your location');};
+$('moveHereBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');const p=cur();p.lat=me.lat;p.lng=me.lng;p.src='gps';p.acc=Math.round(me.acc);delete p.moved;save();render();fillElev(p);fillCoords(p);toast('Moved to your location');};
 
 // units buttons, face button
 function unitUI(){document.querySelectorAll('#unitBtns [data-u]').forEach(b=>b.classList.toggle('pri',b.dataset.u===units));}
@@ -1565,14 +1585,12 @@ function renderList(){$('lCount').textContent=state.pins.length?`(${state.pins.l
     const dd=me?' · '+fmtD(distBrg(me,p).d)+' away':'';
     return `<button class="it" data-id="${p.id}"><span class="c" style="background:${p.color}"></span><span class="t"><b>${esc(p.label||'Pin')}</b><span class="small">${p.spread?'facing '+Math.round(p.head)+'° '+card(p.head):'no cone'}${n?' · '+n+' line'+(n>1?'s':''):''}${dd}</span></span></button>`;}).join('')
     :'<div class="empty">No pins yet. Tap “Drop pin here”.</div>';}
-$('listBtn').onclick=()=>{renderList();openSheet('list');};
+$('listBtn').onclick=()=>{renderList();storageUI();openSheet('list');};
 $('lItems').onclick=e=>{const it=e.target.closest('[data-id]');if(!it)return;const p=state.pins.find(q=>q.id===it.dataset.id);map.setView([p.lat,p.lng],Math.max(map.getZoom(),17));openEdit(p.id);};
 
 // ---- backup
 const dump=()=>JSON.stringify({app:'fieldpins',v:1,saved:new Date().toISOString(),...state},null,1);
-$('exportBtn').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dump()],{type:'application/json'}));
-  a.download='field-pins-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();};
-$('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(dump());toast('Copied');}catch(e){$('pasteBox').value=dump();$('pasteBox').select();toast('Select-all and copy the text below');}};
+$('copyBtn').onclick=async()=>{try{await navigator.clipboard.writeText(dump());markBackup();toast('Copied');}catch(e){$('pasteBox').value=dump();$('pasteBox').select();toast('Select-all and copy the text below');}};
 function load(txt){try{const d=JSON.parse(txt);if(!Array.isArray(d.pins))throw 0;
   const have=new Set(state.pins.map(p=>p.id));let n=0;
   for(const p of d.pins)if(!have.has(p.id)&&typeof p.lat==='number'){state.pins.push(p);n++;}
@@ -1637,6 +1655,67 @@ let rmArm=0;
 $('bdRemove').onclick=()=>{if(Date.now()-rmArm>3000){rmArm=Date.now();$('bdRemove').textContent='Tap again to remove';setTimeout(()=>$('bdRemove').textContent='Remove backdrop',3000);return;}
   if(bdHandle){map.removeLayer(bdHandle);bdHandle=null;}bd=null;bdSave();bdDraw();$('bdRemove').textContent='Remove backdrop';};
 IDB.get('backdrop').then(v=>{if(v&&v.src){bd=v;bdDraw();}}).catch(()=>{});
+// ---- saving safely + exports for other mapping programs
+const LASTBK='fieldpins.lastBackup';
+const lastBackup=()=>{try{return +localStorage.getItem(LASTBK)||0;}catch(e){return 0;}};
+const markBackup=()=>{try{localStorage.setItem(LASTBK,Date.now());}catch(e){}storageUI();};
+let persisted=null;
+function askPersist(){if(!navigator.storage||!navigator.storage.persist)return;
+  navigator.storage.persisted().then(p=>{if(p){persisted=true;storageUI();return;}if(!state.pins.length)return;
+    navigator.storage.persist().then(ok=>{persisted=ok;storageUI();}).catch(()=>{});}).catch(()=>{});}
+function ago(t){if(!t)return 'never';const d=(Date.now()-t)/864e5;return d<1/24?'just now':d<1?Math.round(d*24)+' h ago':Math.round(d)+(Math.round(d)===1?' day ago':' days ago');}
+function storageUI(){const el=$('storeInfo');if(!el)return;const n=state.pins.length;
+  el.textContent=`${n} pin${n===1?'':'s'} saved on this phone${persisted?' (protected from automatic cleanup)':persisted===false?' (the phone may clear it if storage runs low)':''} plus a second copy. Last backup: ${ago(lastBackup())}.`;}
+// second copy in IndexedDB; restores itself if the main copy is ever lost
+IDB.get('pins').then(j=>{let d=null;try{d=j?JSON.parse(j):null;}catch(e){}
+  if(d&&Array.isArray(d.pins)&&((!state.pins.length&&d.pins.length)||(d.savedAt||0)>(state.savedAt||0))){
+    state={...d,pairs:d.pairs||[]};try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}render();renderList();if(state.pins.length)toast(`Restored ${state.pins.length} pins from the backup copy`);}
+  else if(state.pins.length)IDB.put('pins',JSON.stringify(state)).catch(()=>{});
+  storageUI();}).catch(()=>storageUI());
+askPersist();
+// gentle reminder: a week since the last backup and pins have changed
+setTimeout(()=>{try{const t=new Date().toDateString();if(state.pins.length&&state.savedAt>lastBackup()&&Date.now()-lastBackup()>7*864e5&&localStorage.getItem('fieldpins.nag')!==t){
+  localStorage.setItem('fieldpins.nag',t);toast('Time for a backup: ☰ → Share backup');}}catch(e){}},4000);
+
+const xmlEsc=s=>String(s??'').replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c]));
+const stamp=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
+function pinInfo(p){const r=[];if(p.elev!=null)r.push(`Elevation ${fmtElev(p.elev)}`);
+  if(p.spread)r.push(`Facing ${Math.round(p.head)}° ${card(p.head)}, cone ${p.spread}° wide, ${fmtTotal(p.len)} long`);
+  r.push(p.src==='gps'?`GPS location (±${p.acc??'?'} m)`:'Placed on the map');if(p.moved)r.push('Moved by hand '+new Date(p.moved).toLocaleString());
+  r.push('Dropped '+new Date(p.t).toLocaleString());if(p.notes)r.push('Notes: '+p.notes);return r;}
+function pairList(){const by=Object.fromEntries(state.pins.map(p=>[p.id,p]));return state.pairs.map(([a,b])=>[by[a],by[b]]).filter(x=>x[0]&&x[1]);}
+const kmlColor=(hex,a)=>{const h=hex.replace('#','');return a+h.slice(4,6)+h.slice(2,4)+h.slice(0,2);};
+function toKML(){const cols=[...new Set(state.pins.map(p=>p.color))];
+  const styles=cols.map(c=>`<Style id="c${c.slice(1)}"><IconStyle><color>${kmlColor(c,'ff')}</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle><LineStyle><color>${kmlColor(c,'ff')}</color><width>3</width></LineStyle><PolyStyle><color>${kmlColor(c,'55')}</color></PolyStyle></Style>`).join('');
+  const pins=state.pins.map(p=>`<Placemark><name>${xmlEsc(p.label||'Pin')}</name><styleUrl>#c${p.color.slice(1)}</styleUrl><description>${xmlEsc(pinInfo(p).join('\n'))}</description><TimeStamp><when>${new Date(p.t).toISOString()}</when></TimeStamp><Point><coordinates>${p.lng},${p.lat}${p.elev!=null?','+(p.elev*0.3048).toFixed(1):''}</coordinates></Point></Placemark>`).join('');
+  const cones=state.pins.filter(p=>p.spread>0).map(p=>`<Placemark><name>${xmlEsc((p.label||'Pin')+' view')}</name><styleUrl>#c${p.color.slice(1)}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${conePts(p.lat,p.lng,p.head,p.spread,p.len).concat([[p.lat,p.lng]]).map(q=>q[1]+','+q[0]).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
+  const lines=pairList().map(([A,B])=>{const d=distBrg(A,B),los=state.los&&state.los[pairKey(A,B)];return `<Placemark><name>${xmlEsc(`${A.label||'Pin'} ↔ ${B.label||'Pin'} · ${fmtTotal(d.d)}`)}</name><styleUrl>#c${A.color.slice(1)}</styleUrl><description>${xmlEsc(`${fmtTotal(d.d)}, ${Math.round(d.b)}° ${card(d.b)}${los?(los.blocked?'. View blocked by terrain':'. Clear view (terrain only)'):''}`)}</description><LineString><tessellate>1</tessellate><coordinates>${A.lng},${A.lat} ${B.lng},${B.lat}</coordinates></LineString></Placemark>`;}).join('');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Field Pins ${stamp()}</name>${styles}<Folder><name>Pins</name>${pins}</Folder><Folder><name>View cones</name>${cones}</Folder><Folder><name>Connections</name>${lines}</Folder></Document></kml>`;}
+function toGPX(){const w=state.pins.map(p=>`<wpt lat="${p.lat}" lon="${p.lng}">${p.elev!=null?`<ele>${(p.elev*0.3048).toFixed(1)}</ele>`:''}<time>${new Date(p.t).toISOString()}</time><name>${xmlEsc(p.label||'Pin')}</name><desc>${xmlEsc(pinInfo(p).join('; '))}</desc></wpt>`).join('\n');
+  const t=pairList().map(([A,B])=>`<trk><name>${xmlEsc(`${A.label||'Pin'} ↔ ${B.label||'Pin'}`)}</name><trkseg><trkpt lat="${A.lat}" lon="${A.lng}"/><trkpt lat="${B.lat}" lon="${B.lng}"/></trkseg></trk>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Field Pins" xmlns="http://www.topografix.com/GPX/1/1">\n${w}\n${t}\n</gpx>`;}
+function toGeoJSON(){const f=[];
+  for(const p of state.pins){f.push({type:'Feature',geometry:{type:'Point',coordinates:[p.lng,p.lat]},properties:{name:p.label||'Pin',color:p.color,elevation_ft:p.elev!=null?+p.elev.toFixed(1):null,facing_deg:p.spread?Math.round(p.head):null,cone_width_deg:p.spread||null,cone_length_m:p.spread?Math.round(p.len):null,location_source:p.src||'map',gps_accuracy_m:p.acc??null,dropped:new Date(p.t).toISOString(),moved:p.moved?new Date(p.moved).toISOString():null,notes:p.notes||''}});
+    if(p.spread>0)f.push({type:'Feature',geometry:{type:'Polygon',coordinates:[conePts(p.lat,p.lng,p.head,p.spread,p.len).concat([[p.lat,p.lng]]).map(q=>[q[1],q[0]])]},properties:{name:(p.label||'Pin')+' view',color:p.color,kind:'view cone'}});}
+  for(const [A,B] of pairList()){const d=distBrg(A,B),los=state.los&&state.los[pairKey(A,B)];f.push({type:'Feature',geometry:{type:'LineString',coordinates:[[A.lng,A.lat],[B.lng,B.lat]]},properties:{name:`${A.label||'Pin'} ↔ ${B.label||'Pin'}`,color:A.color,kind:'connection',distance_m:+d.d.toFixed(2),bearing_deg:Math.round(d.b),line_of_sight:los?(los.blocked?'blocked':'clear'):null}});}
+  return JSON.stringify({type:'FeatureCollection',name:'Field Pins '+stamp(),features:f},null,1);}
+function toCSV(){const q=v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  const rows=[['name','latitude','longitude','elevation_ft','color','facing_deg','cone_width_deg','cone_length_m','location_source','gps_accuracy_m','dropped','notes']];
+  for(const p of state.pins)rows.push([p.label||'Pin',p.lat.toFixed(7),p.lng.toFixed(7),p.elev!=null?p.elev.toFixed(1):'',p.color,p.spread?Math.round(p.head):'',p.spread||'',p.spread?Math.round(p.len):'',p.src||'map',p.acc??'',new Date(p.t).toISOString(),p.notes||'']);
+  return rows.map(r=>r.map(q).join(',')).join('\n');}
+async function giveFile(name,mime,text){
+  if(PREVIEW){$('pasteBox').value=text;toast('Files can’t be saved from the preview; the text is in the box below');return false;}
+  const file=new File([text],name,{type:mime});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});return true;}}catch(e){if(e&&e.name==='AbortError')return false;}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);return true;}
+$('exportBtn').onclick=async()=>{if(!state.pins.length)return toast('No pins to back up yet');if(await giveFile(`field-pins-${stamp()}.json`,'application/json',dump()))markBackup();};
+$('expKML').onclick=()=>state.pins.length?giveFile(`field-pins-${stamp()}.kml`,'application/vnd.google-earth.kml+xml',toKML()):toast('No pins yet');
+$('expGPX').onclick=()=>state.pins.length?giveFile(`field-pins-${stamp()}.gpx`,'application/gpx+xml',toGPX()):toast('No pins yet');
+$('expGeo').onclick=()=>state.pins.length?giveFile(`field-pins-${stamp()}.geojson`,'application/geo+json',toGeoJSON()):toast('No pins yet');
+$('expCSV').onclick=()=>state.pins.length?giveFile(`field-pins-${stamp()}.csv`,'text/csv',toCSV()):toast('No pins yet');
+
+$('eNotes').oninput=e=>{const p=cur();if(!p)return;p.notes=e.target.value;save();};
+
 
 // ---- two-point alignment
 const align={step:0,waiting:false,a:[],b:[],marks:[]};
@@ -1670,7 +1749,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.2.0";
+const APP_VERSION="1.3.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
