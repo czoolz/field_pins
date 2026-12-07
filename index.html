@@ -756,6 +756,9 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
 #losChart{width:100%;min-height:170px}
 .upbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 58px);z-index:960;background:#10232a;color:#fff;border-radius:12px;padding:10px 14px;display:none;align-items:center;gap:10px;box-shadow:0 4px 14px rgba(0,0,0,.3);font-size:14px}
 .upbar span{flex:1}.upbar button{background:#fff;color:#0b5d63;font-weight:700;border-radius:8px;height:36px;padding:0 14px}
+.clsvg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.cl{font:600 10px system-ui,-apple-system,sans-serif;fill:#6b4310;stroke:#fff;stroke-width:3px;stroke-opacity:.9;paint-order:stroke;stroke-linejoin:round;text-anchor:middle;dominant-baseline:central}
+.cl.ix{font-weight:700;font-size:10.5px;fill:#5a3508}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -977,7 +980,7 @@ const AgsExport=L.TileLayer.extend({
       const n=(t._tries||0)+1;if(n>4)return;t._tries=n;t.src=this.getTileUrl(t._failed)+'&_r='+Date.now();},ms);},
   retryFailed(){for(const k in this._tiles){const el=this._tiles[k].el;if(el._failed){el._tries=0;this._retry(el,50);}}},
   getTileUrl(c){const [nw,se]=this._tileCoordsToNwSe(c),a=L.CRS.EPSG3857.project(nw),b=L.CRS.EPSG3857.project(se),o=this.options,px=o.px||1024;
-    return `${o.svc}/${o.image?'exportImage':'export'}?bbox=${a.x},${b.y},${b.x},${a.y}&bboxSR=3857&imageSR=3857&size=${px},${px}${o.image?'':'&dpi='+Math.round(96*px/512)}&format=${o.fmt||'png32'}&transparent=${o.fmt==='jpg'?'false':'true'}${o.extra||''}&f=image`;}});
+    return `${o.svc}/${o.image?'exportImage':'export'}?bbox=${a.x},${b.y},${b.x},${a.y}&bboxSR=3857&imageSR=3857&size=${px},${px}${o.image?'':'&dpi='+Math.round(96*px/512)}&format=${o.fmt||'png32'}&transparent=${o.fmt==='jpg'?'false':'true'}${typeof o.extra==='function'?o.extra(c.z):(o.extra||'')}&f=image`;}});
 const ags=(svc,o)=>new AgsExport('',{svc,maxZoom:22,keepBuffer:2,...o});
 // show/hide an overlay without throwing its tiles away
 function setOverlay(L2,on){
@@ -1026,11 +1029,74 @@ const ParcelLayer=L.LayerGroup.extend({
     const inPoly=p=>inRing(p[0])&&!p.slice(1).some(inRing);
     return this.feats.find(f=>f.geometry.type==='Polygon'?inPoly(f.geometry.coordinates):f.geometry.type==='MultiPolygon'&&f.geometry.coordinates.some(inPoly));}});
 const parcelLayer=new ParcelLayer({opacity:.9});
+// ---- contour elevation labels: every line labelled, along the line, smaller, no overlaps
+const CONT='https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer';
+const CL_MIN_Z=14,CL_HIDE='&layers=hide:1,3,5,7,10,12,15,17,20,28';   // server label layers we replace
+const ContourLabels=L.Layer.extend({
+  onAdd(m){this._pane=m.getPane('clabels')||m.createPane('clabels');this._pane.style.zIndex=455;this._pane.style.pointerEvents='none';
+    this._svg=L.SVG.create('svg');this._svg.setAttribute('class','clsvg');this._pane.appendChild(this._svg);
+    this._lines=[];this._loaded=null;this._req=0;
+    m.on('moveend',this._refresh,this);m.on('zoomstart',this._hide,this);this._refresh();},
+  onRemove(m){m.off('moveend',this._refresh,this);m.off('zoomstart',this._hide,this);this._svg.remove();this._lines=[];this._loaded=null;this._req++;},
+  _hide(){this._svg.style.display='none';},
+  async _refresh(){const m=this._map;if(!m)return;
+    if(Math.round(m.getZoom())<CL_MIN_Z){this._svg.innerHTML='';return;}
+    this._svg.style.display='';this._draw();
+    const b=m.getBounds(),z=Math.min(Math.round(m.getZoom()),17);
+    if(this._loaded&&this._loaded.b.contains(b)&&this._loaded.z===z)return;
+    const pb=b.pad(.4),tok=++this._req,off=(360/(256*2**z))*0.8;   // simplify to under a pixel
+    const q=id=>{const u=`${CONT}/${id}/query?`+new URLSearchParams({where:'1=1',geometry:[pb.getWest(),pb.getSouth(),pb.getEast(),pb.getNorth()].map(v=>v.toFixed(6)).join(','),
+        geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'contourelevation,contourunits',returnGeometry:true,outSR:4326,
+        maxAllowableOffset:off,geometryPrecision:6,resultRecordCount:2000,f:'json'});
+      return fetch(u).then(r=>r.json()).catch(()=>jsonp(u));};
+    try{const [ix,im]=await Promise.all([q(25),q(26)]);if(tok!==this._req||!this._map)return;
+      const take=(r,index)=>((r&&r.features)||[]).filter(f=>f.geometry&&f.geometry.paths).map(f=>({e:f.attributes.contourelevation,u:f.attributes.contourunits,index,paths:f.geometry.paths}));
+      this._lines=take(ix,true).concat(take(im,false));this._loaded={b:pb,z};this._draw();
+    }catch(e){}},
+  _draw(){const m=this._map;if(!m||!this._lines.length){if(this._svg)this._svg.innerHTML='';return;}
+    const S=m.getSize(),tl=m.containerPointToLayerPoint([0,0]);L.DomUtil.setPosition(this._svg,tl);
+    this._svg.setAttribute('width',S.x);this._svg.setAttribute('height',S.y);this._svg.setAttribute('viewBox',`0 0 ${S.x} ${S.y}`);
+    const placed=[],out=[],M=10,H=12;
+    const hit=bx=>placed.some(p=>bx[0]<p[2]&&bx[2]>p[0]&&bx[1]<p[3]&&bx[3]>p[1]);
+    // obstacles: pins and their labels
+    document.querySelectorAll('.leaflet-marker-icon').forEach(el=>{const r=el.getBoundingClientRect(),c=m.getContainer().getBoundingClientRect();
+      placed.push([r.left-c.left-4,r.top-c.top-22,r.right-c.left+4,r.bottom-c.top+2]);});
+    // ...and the on-screen controls, so no label hides under a button
+    {const c=m.getContainer().getBoundingClientRect();document.querySelectorAll('.top .chip,.zoom,.bar>*,.leaflet-control-attribution,.leaflet-control-scale,.upbar,.meas.show,.banner.show').forEach(el=>{const r=el.getBoundingClientRect();
+      if(r.width&&r.height)placed.push([r.left-c.left-4,r.top-c.top-4,r.right-c.left+4,r.bottom-c.top+4]);});}
+    const lines=[];
+    for(const ln of this._lines){const txt=String(Math.round(units==='ft'?(ln.u===2?ln.e/0.3048:ln.e):(ln.u===2?ln.e:ln.e*0.3048)));
+      const w=txt.length*(ln.index?6.6:6)+4;
+      for(const path of ln.paths){const pts=path.map(p=>m.latLngToContainerPoint([p[1],p[0]]));
+        let minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;for(const p of pts){if(p.x<minx)minx=p.x;if(p.x>maxx)maxx=p.x;if(p.y<miny)miny=p.y;if(p.y>maxy)maxy=p.y;}
+        if(maxx<0||maxy<0||minx>S.x||miny>S.y)continue;
+        const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));
+        const len=cum[cum.length-1];if(len<w+16)continue;
+        lines.push({txt,w,pts,cum,len,index:ln.index,labels:[]});}}
+    const at=(l,s)=>{let lo=0,hi=l.cum.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(l.cum[mid]<s)lo=mid;else hi=mid;}
+      const seg=l.cum[hi]-l.cum[lo]||1,f=(s-l.cum[lo])/seg;return L.point(l.pts[lo].x+(l.pts[hi].x-l.pts[lo].x)*f,l.pts[lo].y+(l.pts[hi].y-l.pts[lo].y)*f);};
+    const tryAt=(l,s)=>{const h=l.w/2+5;if(s-h<0||s+h>l.len)return false;
+      const a=at(l,s-h),b=at(l,s+h),c=at(l,s);if(a.distanceTo(b)<(2*h)*0.9)return false;           // only on fairly straight stretches
+      if(c.x<M||c.y<M||c.x>S.x-M||c.y>S.y-M)return false;
+      let ang=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;
+      const r=ang*Math.PI/180,cs=Math.abs(Math.cos(r)),sn=Math.abs(Math.sin(r)),hw=(cs*l.w+sn*H)/2+2,hh=(sn*l.w+cs*H)/2+2;
+      const bx=[c.x-hw,c.y-hh,c.x+hw,c.y+hh];if(hit(bx))return false;
+      placed.push(bx);l.labels.push(s);out.push(`<text x="${c.x.toFixed(1)}" y="${c.y.toFixed(1)}" transform="rotate(${ang.toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)})" class="cl${l.index?' ix':''}">${l.txt}</text>`);return true;};
+    const visMid=l=>{let a=-1,b=-1;for(let i=0;i<l.pts.length;i++){const p=l.pts[i];if(p.x>=0&&p.y>=0&&p.x<=S.x&&p.y<=S.y){if(a<0)a=l.cum[i];b=l.cum[i];}}return a<0?l.len/2:(a+b)/2;};
+    lines.sort((p,q)=>(q.index-p.index)||(q.len-p.len));
+    // pass 1: one label per line, as near the middle of its visible part as fits
+    for(const l of lines){const mid=visMid(l);for(let k=0;k<60;k++){const s=mid+(k%2?1:-1)*Math.ceil(k/2)*12;if(tryAt(l,s))break;}}
+    // pass 2: repeat along long lines, about every 280 px
+    for(const l of lines){if(!l.labels.length)continue;
+      for(let s=l.labels[0]+280;s<l.len;s+=280){for(let d=0;d<=60;d+=12)if(tryAt(l,s+d)||tryAt(l,s-d))break;}
+      for(let s=l.labels[0]-280;s>0;s-=280){for(let d=0;d<=60;d+=12)if(tryAt(l,s+d)||tryAt(l,s-d))break;}}
+    this._svg.innerHTML=out.join('');}});
+const contourLabels=new ContourLabels();
 const OVER={
   leafoff:{name:'Leaf-off aerial photo (WI DNR)',note:'Spring photos taken before leaf-out (WROC, mostly 3–6 inch). See trails, water and deadfall under the canopy.',layer:ags('https://dnrmaps.wi.gov/arcgis_image/rest/services/DW_Imagery/EN_Image_Basemap_Latest_Leaf_Off_Raster_Tile/MapServer',{fmt:'jpg',px:768,minZoom:10,maxNativeZoom:19,zIndex:2,attribution:'Leaf-off imagery: WROC / WI DNR'})},
   lidar:{name:'LiDAR terrain (WI DNR)',note:'Sharp hillshade from laser-scan elevation. Shows ravines, berms, old roads and ditches, even under trees.',layer:ags('https://dnrmaps.wi.gov/arcgis_image/rest/services/DW_Elevation/EN_Hillshade_from_LiDAR/ImageServer',{image:true,fmt:'jpg',px:768,minZoom:11,maxNativeZoom:18,zIndex:6,className:'blend',attribution:'LiDAR hillshade: WI DNR'})},
   shade:{name:'Terrain shading',note:'Hills and valleys shaded from elevation data. Blends into the photo.',layer:L.tileLayer(esri('Elevation/World_Hillshade'),{maxZoom:22,maxNativeZoom:16,className:'blend',opacity:.45,attribution:'Hillshade © Esri, USGS'})},
-  contours:{name:'Contour lines',note:'USGS elevation contours only, no roads. Lines appear from about z13 and stay put as you zoom in closer.',layer:ags('https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer',{maxNativeZoom:16,zIndex:8,attribution:'USGS The National Map: 3D Elevation Program'})},
+  contours:{name:'Contour lines',note:'USGS elevation contours only, no roads. Lines appear from about z13; from z14 in every line is labelled with its elevation.',layer:ags('https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer',{maxNativeZoom:16,zIndex:8,extra:z=>z>=CL_MIN_Z?CL_HIDE:'',attribution:'USGS The National Map: 3D Elevation Program'})},
   topo:{name:'USGS topo map over photo',note:'USGS topo lines laid over the imagery (includes some road lines).',layer:L.tileLayer(usgs('USGSTopo'),{maxZoom:22,maxNativeZoom:16,className:'blend',opacity:.5,attribution:'USGS The National Map'})},
   parcels:{name:'Property lines & owners',note:'Wisconsin statewide parcels. Yellow lines from about z15 in; tap inside a parcel for owner, address and acres.',layer:parcelLayer},
   publand:{name:'Public land & parks',note:'DNR-managed land, county forests, federal land and local parks, plus City of Madison parks. Tap for the name.',layer:pubLayer},
@@ -1067,6 +1133,7 @@ async function applyMap(){
   const bl=k==='google'?gl:BASE[k].layer;if(!map.hasLayer(bl))bl.addTo(map);bl.bringToBack();
   for(const id of Object.keys(OVER)){const L2=OVER[id].layer,on=mapCfg[id]&&!(id==='topo'&&k==='topo');
     L2.setOpacity(mapCfg[id+'Op']);setOverlay(L2,on);}
+  {const want=mapCfg.contours&&k!=='topo';if(want&&!map.hasLayer(contourLabels))contourLabels.addTo(map);if(!want&&map.hasLayer(contourLabels))map.removeLayer(contourLabels);}
   if(k==='google')googleAttribution();
   saveCfg();renderMapSheet();}
 function renderMapSheet(){
@@ -1450,7 +1517,7 @@ $('moveHereBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');const p=
 
 // units buttons, face button
 function unitUI(){document.querySelectorAll('#unitBtns [data-u]').forEach(b=>b.classList.toggle('pri',b.dataset.u===units));}
-$('unitBtns').onclick=e=>{const u=e.target.dataset.u;if(!u)return;units=u;try{localStorage.setItem('fieldpins.units',u);}catch(x){}unitUI();render();renderList();};unitUI();
+$('unitBtns').onclick=e=>{const u=e.target.dataset.u;if(!u)return;units=u;try{localStorage.setItem('fieldpins.units',u);}catch(x){}unitUI();render();renderList();if(map.hasLayer(contourLabels))contourLabels._draw();};unitUI();
 $('faceBtn').onclick=()=>{const p=cur();if(!partnersOf(p.id).length)return toast('Connect this pin to a same-color pin first');p.manual=false;save();render();fillEdit();toast('Facing its connected pin');};
 let delArm=0;
 $('delBtn').onclick=()=>{if(Date.now()-delArm>3000){delArm=Date.now();$('delBtn').textContent='Tap again to delete';setTimeout(()=>$('delBtn').textContent='Delete pin',3000);return;}
@@ -1585,7 +1652,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.0.0";
+const APP_VERSION="1.1.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
