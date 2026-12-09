@@ -1,7 +1,7 @@
 // Offline support: keep the app's own files on the phone so it opens without internet.
 // Your pins live in the phone's storage, not here. Map images still need a signal.
 // Bump VERSION when files change.
-const VERSION = "v6";
+const VERSION = "v7";
 const FILES = ["./", "index.html", "leaflet.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 
 self.addEventListener("install", e => {

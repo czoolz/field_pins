@@ -789,7 +789,8 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
 .aim{position:fixed;transform:translateX(-50%);z-index:950;background:#10232a;color:#fff;font:600 14px system-ui,sans-serif;padding:8px 12px;border-radius:10px;white-space:nowrap;pointer-events:none;display:none;box-shadow:0 3px 12px rgba(0,0,0,.35)}
 .aim.show{display:block}
-.tip{width:30px;height:30px;border-radius:50%;background:#fff;border:4px solid #1f6fe0;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.tip{width:36px;height:36px;display:grid;place-items:center;color:#1f6fe0;cursor:grab}  /* invisible finger-sized grab area */
+.tip::after{content:'';width:10px;height:10px;border-radius:50%;background:#fff;border:3px solid currentColor;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 #map{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #eMore{display:none}#edit.more #eMore{display:block}
 .sw{width:34px;height:34px}
@@ -1358,12 +1359,12 @@ let tipHandle=null;
 function updateTip(){const p=cur();
   if(!p){if(tipHandle){map.removeLayer(tipHandle);tipHandle=null;}return;}
   const tip=dest(p.lat,p.lng,p.head,p.spread?p.len:Math.max(p.len,60));
-  if(!tipHandle){tipHandle=L.marker(tip,{draggable:true,zIndexOffset:2500,icon:L.divIcon({className:'',html:'<div class="tip"></div>',iconSize:[30,30],iconAnchor:[15,15]})}).addTo(map);
+  if(!tipHandle){tipHandle=L.marker(tip,{draggable:true,zIndexOffset:2500,icon:L.divIcon({className:'',html:'<div class="tip"></div>',iconSize:[36,36],iconAnchor:[18,18]})}).addTo(map);
     tipHandle.on('drag',e=>{const q=cur();if(!q)return;const db=distBrg(q,e.target.getLatLng());
       q.manual=partnersOf(q.id).length>0;q.head=Math.round(db.b);q.len=Math.max(10,Math.min(2000,Math.round(db.d)));if(!q.spread)q.spread=lastSpread;render();fillEdit(true);});
     tipHandle.on('dragend',()=>{save();updateTip();});}
   else tipHandle.setLatLng(tip);
-  tipHandle.getElement()&&(tipHandle.getElement().firstChild.style.borderColor=p.color);}
+  tipHandle.getElement()&&(tipHandle.getElement().firstChild.style.color=p.color);}
 
 // ---- sheets
 function openSheet(id){document.querySelectorAll('.sheet').forEach(s=>s.classList.toggle('open',s.id===id));document.body.classList.toggle('editing',id==='edit');}
@@ -1804,7 +1805,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.4.1";
+const APP_VERSION="1.4.2";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
