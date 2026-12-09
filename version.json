@@ -1,4 +1,4 @@
 {
-  "version": "1.4.0",
-  "notes": "Point pins with your phone: fixed compass aiming, with help if motion access is blocked"
+  "version": "1.4.1",
+  "notes": "Compass help now shows exactly what your phone reports"
 }

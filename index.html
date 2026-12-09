@@ -782,6 +782,7 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 .aimlive{align-items:center;gap:8px;font-variant-numeric:tabular-nums}.aimlive b{font-size:17px}
 .pulse{width:10px;height:10px;border-radius:50%;background:#e0a200;animation:pl 1s infinite}@keyframes pl{50%{opacity:.25}}
 @media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+.aimmsg .diag{margin-top:8px;font:12px/1.4 ui-monospace,monospace;color:#5a4a00;word-break:break-word}
 .aimmsg{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(255,246,214,.95)!important;color:#3d2f00!important;text-shadow:none!important;line-height:1.4}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
@@ -1569,7 +1570,8 @@ $('delBtn').onclick=()=>{if(Date.now()-delArm>3000){delArm=Date.now();$('delBtn'
   state.pins=state.pins.filter(p=>p.id!==editId);save();closeSheets();render();toast('Pin deleted');$('delBtn').textContent='Delete pin';};
 
 // ---- compass aiming: the pin's cone follows the direction the top of the phone points
-let aiming=false,aim=null;
+let aiming=false,aim=null,aimDiag=null;
+function browserName(){const u=navigator.userAgent;return /SamsungBrowser/.test(u)?'Samsung Internet':/EdgA|Edg\//.test(u)?'Edge':/Firefox|FxiOS/.test(u)?'Firefox':/OPR|Opera/.test(u)?'Opera':/CriOS|Chrome/.test(u)?'Chrome':/Safari/.test(u)?'Safari':'Unknown browser';}
 const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 function headingFrom(e){
   if(typeof e.webkitCompassHeading==='number'&&!isNaN(e.webkitCompassHeading))return e.webkitCompassHeading;   // iPhone: true compass heading
@@ -1603,15 +1605,20 @@ function aimHelp(kind){const m=$('aimMsg');m.style.display='block';setTimeout(()
     blocked:`<b>The phone isn’t sending compass readings to the app.</b> Motion sensors are probably blocked for this site. ${isIOS?ios:and}`,
     relative:'<b>This phone or browser doesn’t give a true-north compass heading</b> (only relative motion), so the cone can’t point by compass. Try Chrome, or set the direction with the Facing slider or the round handle on the map.',
     none:`<b>No compass found.</b> This device or browser doesn’t report orientation. Use the Facing slider or drag the round handle instead.`,
-    preview:'Compass aiming only works in the installed app on your phone, not in this preview.'})[kind];}
+    preview:'Compass aiming only works in the installed app on your phone, not in this preview.'})[kind];
+  const d=aimDiag||{},isAnd=/Android/.test(navigator.userAgent);
+  const sam=browserName()==='Samsung Internet'?'<br><b>You’re in Samsung Internet.</b> Open czoolz.github.io/field_pins in <b>Chrome</b> instead and install it from there; Chrome handles the compass more reliably.':'';
+  const chromePath=isAnd&&browserName()==='Chrome'?'<br>Where the setting lives: open the <b>Chrome</b> app (not phone Settings) → ⋮ → Settings → Site settings → <b>Motion sensors</b> (on some versions “Motion or light sensors”). If you can’t find it, sensors probably aren’t blocked; send me the details line below.':'';
+  if(kind!=='preview')m.innerHTML+=sam+chromePath+`<div class="diag">Details: ${browserName()}${matchMedia('(display-mode: standalone)').matches?' (installed app)':' (browser tab)'} · ${isAnd?'Android':isIOS?'iPhone':'other'} · permission: ${d.perm||'not asked'} · readings: ${d.good||0} compass, ${d.relative||0} relative only, ${d.nulls||0} empty · v${APP_VERSION}</div>`;}
 async function startAim(){
   $('aimMsg').style.display='none';
   if(PREVIEW)return aimHelp('preview');
   if(typeof DeviceOrientationEvent==='undefined')return aimHelp('none');
-  if(typeof DeviceOrientationEvent.requestPermission==='function'){            // iPhone: must be asked from the tap itself
-    let r='denied';try{r=await DeviceOrientationEvent.requestPermission();}catch(e){r='error';}
-    if(r!=='granted')return aimHelp(r==='denied'?'denied':'blocked');}
-  aim={events:0,good:0,nulls:0,relative:0,sx:null,cx:null,raf:0};aiming=true;
+  let perm='not asked';
+  if(typeof DeviceOrientationEvent.requestPermission==='function'){            // iPhone (and newer Chrome): must be asked from the tap itself
+    let r='denied';try{r=await DeviceOrientationEvent.requestPermission();}catch(e){r='error: '+(e&&e.name||e);}
+    perm=r;aimDiag={perm,events:0,good:0,nulls:0,relative:0};if(r!=='granted')return aimHelp(r==='denied'?'denied':'blocked');}
+  aim={events:0,good:0,nulls:0,relative:0,sx:null,cx:null,raf:0,perm};aimDiag=aim;aiming=true;
   const absEvt='ondeviceorientationabsolute' in window;
   if(absEvt)window.addEventListener('deviceorientationabsolute',onOrient);
   window.addEventListener('deviceorientation',onOrient);
@@ -1797,7 +1804,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.4.0";
+const APP_VERSION="1.4.1";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
