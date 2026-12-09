@@ -774,11 +774,15 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
 #edit h2,#edit label.f,#edit .small,#edit .row,#edit .v{text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 6px rgba(255,255,255,.9)}
 #edit label.f{color:#22363d;font-weight:600}#edit .small{color:#22363d}
 #edit input[type=text],#edit textarea,#edit input[type=number]{background:rgba(255,255,255,.82)}
-#edit .btn:not(.pri){background:rgba(238,242,243,.88)}#edit .pp{background:rgba(255,255,255,.85)}
+#edit .btn:not(.pri){background:rgba(238,242,243,.88)}#edit .btn.live{background:#c98f00;color:#fff;text-shadow:none}#edit{scroll-padding-bottom:76px;scroll-padding-top:56px}#edit .pp{background:rgba(255,255,255,.85)}
 #edit.peek{background:rgba(255,255,255,.08);-webkit-backdrop-filter:none;backdrop-filter:none}
 #edit.peek h2,#edit.peek .efoot{background:rgba(255,255,255,.5)}
 body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 #edit.peek *:not(input):not(.row):not(#eMore):not(.v){text-shadow:0 0 3px #fff,0 0 3px #fff}
+.aimlive{align-items:center;gap:8px;font-variant-numeric:tabular-nums}.aimlive b{font-size:17px}
+.pulse{width:10px;height:10px;border-radius:50%;background:#e0a200;animation:pl 1s infinite}@keyframes pl{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+.aimmsg{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(255,246,214,.95)!important;color:#3d2f00!important;text-shadow:none!important;line-height:1.4}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -817,6 +821,9 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
   <input type="text" id="eLabel" placeholder="Label, e.g. Stand 3, NE corner" maxlength="60" aria-label="Label">
   <div class="swatches" id="eColors" style="margin-top:12px"></div>
   <p class="small" id="eQuick" style="margin:10px 0 0"></p>
+  <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn aimbtn" id="aimBtn2">Point with phone</button>
+    <span id="aimLive" class="aimlive" style="display:none"><span class="pulse"></span><b id="aimRead2"></b><span class="small">hold flat, aim the top</span></span></div>
+  <div class="small aimmsg" id="aimMsg" style="display:none"></div>
   <div id="ePairWrap">
     <label class="f">Connect to same-color pins (dotted line)</label>
     <div class="pairs" id="ePairs"></div>
@@ -826,8 +833,8 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
     <div class="row"><span class="small" style="width:70px">Facing</span><input type="range" id="eHead" min="0" max="359" step="1"><span class="v" id="eHeadV"></span></div>
     <div class="row"><span class="small" style="width:70px">Width</span><input type="range" id="eSpread" min="0" max="180" step="5"><span class="v" id="eSpreadV"></span></div>
     <div class="row"><span class="small" style="width:70px">Length</span><input type="range" id="eLen" min="10" max="2000" step="10"><span class="v" id="eLenV"></span></div>
-    <div class="btns" style="margin-top:8px"><button class="btn" id="aimBtn">Aim with phone compass</button></div>
-    <p class="small" style="margin:6px 0 0">Width 0 hides the cone. For compass aiming, hold the phone flat and point its top where the pin faces.</p>
+    <div class="btns" style="margin-top:8px"><button class="btn aimbtn" id="aimBtn">Point with phone</button></div>
+    <p class="small" style="margin:6px 0 0">Width 0 hides the cone. To point with the phone, hold it flat (screen up) and aim its top where the pin should face.</p>
     <label class="f" for="eNotes">Notes</label>
     <textarea id="eNotes" rows="3" placeholder="What you saw, conditions, follow-up…" style="height:auto;font:15px/1.4 system-ui,sans-serif"></textarea>
     <label class="f" for="eEye">Height above ground for line of sight (eye level or stand height, <span class="hunit">ft</span>)</label>
@@ -986,7 +993,7 @@ if(PREVIEW){ // coordinate grid basemap with a line spacing that suits the zoom
   new Grid({maxZoom:22}).addTo(map);
   L.control.scale({position:'topright',imperial:true}).addTo(map);
   $('layerBtn').textContent='Move me';
-  $('aimBtn').style.display='none';$('exportBtn').style.display='none';
+  $('exportBtn').style.display='none';
 }
 // ---- basemaps & terrain (satellite first; no key needed except Google)
 const esri=p=>`https://server.arcgisonline.com/ArcGIS/rest/services/${p}/MapServer/tile/{z}/{y}/{x}`;
@@ -1529,7 +1536,7 @@ function fillEdit(fromTip){const p=cur();if(!p)return;if(!fromTip)updateTip();
   $('ePairWrap').style.display=mates.length||$('edit').classList.contains('more')?'':'none';
   $('eQuick').textContent=(p.elev!=null?`Elevation ${fmtElev(p.elev)}. `:'')+(p.spread?`Facing ${Math.round(p.head)}° ${card(p.head)} · ${fmtTotal(p.len)}${partnersOf(p.id).length&&!p.manual?' (toward its connected pin)':''}. Drag the round handle at the cone tip to re-aim.`:'No cone yet. Drag the round handle on the map to aim one.');
   fillCoords(p);}
-function openEdit(id){editId=id;$('eLabel').value=cur().label||'';$('edit').classList.remove('more');$('moreBtn').textContent='More options';fillEdit();openSheet('edit');keepPinVisible();}
+function openEdit(id){if(aiming)stopAim(true);$('aimMsg').style.display='none';editId=id;$('eLabel').value=cur().label||'';$('edit').classList.remove('more');$('moreBtn').textContent='More options';fillEdit();openSheet('edit');keepPinVisible();}
 function keepPinVisible(){requestAnimationFrame(()=>{const p=cur();if(!p)return;
   const sheetH=$('edit').offsetHeight,top=70,bottom=innerHeight-sheetH-20,pts=[map.latLngToContainerPoint([p.lat,p.lng])];
   if(p.spread)pts.push(map.latLngToContainerPoint(dest(p.lat,p.lng,p.head,p.len)));
@@ -1561,23 +1568,64 @@ let delArm=0;
 $('delBtn').onclick=()=>{if(Date.now()-delArm>3000){delArm=Date.now();$('delBtn').textContent='Tap again to delete';setTimeout(()=>$('delBtn').textContent='Delete pin',3000);return;}
   state.pins=state.pins.filter(p=>p.id!==editId);save();closeSheets();render();toast('Pin deleted');$('delBtn').textContent='Delete pin';};
 
-// ---- compass aiming
-let aiming=false;
-function onOrient(e){if(!aiming||!cur())return;let h=null;
-  if(typeof e.webkitCompassHeading==='number')h=e.webkitCompassHeading;
-  else if(e.absolute&&typeof e.alpha==='number')h=360-e.alpha;
-  if(h==null)return;h=(h+360)%360;
+// ---- compass aiming: the pin's cone follows the direction the top of the phone points
+let aiming=false,aim=null;
+const isIOS=/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+function headingFrom(e){
+  if(typeof e.webkitCompassHeading==='number'&&!isNaN(e.webkitCompassHeading))return e.webkitCompassHeading;   // iPhone: true compass heading
+  if(e.absolute&&e.alpha!=null){                                             // Android: absolute orientation -> compass heading
+    if(Math.abs(e.beta||0)<60)return (360-e.alpha)%360;                      // held flat or tipped a little: direction of the phone's top
+    const a=e.alpha*Math.PI/180,b=(e.beta||0)*Math.PI/180,g=(e.gamma||0)*Math.PI/180;   // held upright: direction the back camera faces
+    const cA=Math.cos(a),sA=Math.sin(a),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
+    const rA=-cA*sG-sA*sB*cG,rB=-sA*sG+cA*sB*cG;let h=Math.atan(rA/rB);
+    if(rB<0)h+=Math.PI;else if(rA<0)h+=2*Math.PI;return h*180/Math.PI;}
+  return null;}
+function onOrient(e){if(!aiming||!aim)return;aim.events++;
+  if(e.alpha==null&&e.webkitCompassHeading==null){aim.nulls++;return;}
+  if(!e.absolute&&e.webkitCompassHeading==null){aim.relative++;return;}
+  let h=headingFrom(e);if(h==null||isNaN(h))return;
   const so=(screen.orientation&&screen.orientation.angle)||window.orientation||0;h=(h+so+360)%360;
-  const p=cur();p.head=Math.round(h);if(partnersOf(p.id).length)p.manual=true;if(!p.spread)p.spread=60;render();fillEdit();}
+  aim.good++;
+  // smooth the jitter (average on the circle)
+  aim.sx=aim.sx==null?Math.sin(h*Math.PI/180):aim.sx*0.75+Math.sin(h*Math.PI/180)*0.25;
+  aim.cx=aim.cx==null?Math.cos(h*Math.PI/180):aim.cx*0.75+Math.cos(h*Math.PI/180)*0.25;
+  if(!aim.raf)aim.raf=requestAnimationFrame(aimFrame);}
+function aimFrame(){if(!aim)return;aim.raf=0;const p=cur();if(!p||!aiming)return;
+  const h=Math.round((Math.atan2(aim.sx,aim.cx)*180/Math.PI+360)%360);if(h===p.head&&p.spread)return;
+  p.head=h;if(partnersOf(p.id).length)p.manual=true;if(!p.spread)p.spread=lastSpread||60;
+  drawOverlays();updateTip();
+  $('eHead').value=p.head;$('eHeadV').textContent=Math.round(p.head)+'° '+card(p.head);
+  $('aimRead2').textContent=`${p.head}° ${card(p.head)}`;$('eQuick').textContent=`Facing ${p.head}° ${card(p.head)} · ${fmtTotal(p.len)}. Tap Lock direction (or Done) to keep it.`;}
+function aimHelp(kind){const m=$('aimMsg');m.style.display='block';setTimeout(()=>m.scrollIntoView({block:'nearest',behavior:'smooth'}),30);
+  const ios='On iPhone: if you tapped “Don’t Allow”, iOS remembers it. Delete Field Pins from your home screen, open czoolz.github.io/field_pins in Safari, add it to the home screen again, and tap Allow when asked. Also check Settings → Privacy & Security → Location Services → System Services → Compass Calibration is on.';
+  const and='On Android: open the site in Chrome, tap the icon left of the address → Permissions (or Site settings) → Motion sensors → Allow. For the installed app: long-press its icon → App info → Permissions, or Chrome → ⋮ → Settings → Site settings → Motion sensors, and make sure czoolz.github.io isn’t blocked.';
+  m.innerHTML=({denied:`<b>Motion access was denied.</b> ${isIOS?ios:and}`,
+    blocked:`<b>The phone isn’t sending compass readings to the app.</b> Motion sensors are probably blocked for this site. ${isIOS?ios:and}`,
+    relative:'<b>This phone or browser doesn’t give a true-north compass heading</b> (only relative motion), so the cone can’t point by compass. Try Chrome, or set the direction with the Facing slider or the round handle on the map.',
+    none:`<b>No compass found.</b> This device or browser doesn’t report orientation. Use the Facing slider or drag the round handle instead.`,
+    preview:'Compass aiming only works in the installed app on your phone, not in this preview.'})[kind];}
 async function startAim(){
-  try{if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
-      const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')return toast('Compass permission denied');}}
-  catch(e){return toast('Compass not available');}
-  aiming=true;window.addEventListener('deviceorientationabsolute',onOrient);window.addEventListener('deviceorientation',onOrient);
-  $('aimBtn').textContent='Lock direction';$('aimBtn').classList.add('live');}
-function stopAim(){if(!aiming)return;aiming=false;window.removeEventListener('deviceorientationabsolute',onOrient);window.removeEventListener('deviceorientation',onOrient);
-  $('aimBtn').textContent='Aim with phone compass';$('aimBtn').classList.remove('live');save();}
-$('aimBtn').onclick=()=>aiming?(stopAim(),toast('Direction locked')):startAim();
+  $('aimMsg').style.display='none';
+  if(PREVIEW)return aimHelp('preview');
+  if(typeof DeviceOrientationEvent==='undefined')return aimHelp('none');
+  if(typeof DeviceOrientationEvent.requestPermission==='function'){            // iPhone: must be asked from the tap itself
+    let r='denied';try{r=await DeviceOrientationEvent.requestPermission();}catch(e){r='error';}
+    if(r!=='granted')return aimHelp(r==='denied'?'denied':'blocked');}
+  aim={events:0,good:0,nulls:0,relative:0,sx:null,cx:null,raf:0};aiming=true;
+  const absEvt='ondeviceorientationabsolute' in window;
+  if(absEvt)window.addEventListener('deviceorientationabsolute',onOrient);
+  window.addEventListener('deviceorientation',onOrient);
+  document.querySelectorAll('.aimbtn').forEach(b=>{b.textContent='Lock direction';b.classList.add('live');});
+  $('aimLive').style.display='flex';$('aimRead2').textContent='Waiting for compass…';setTimeout(()=>$('aimLive').scrollIntoView({block:'nearest',behavior:'smooth'}),30);
+  setTimeout(()=>{if(!aiming||!aim||aim.good)return;
+    if(!aim.events)aimHelp(isIOS?'blocked':'blocked');else if(aim.relative&&!aim.nulls)aimHelp('relative');else aimHelp('blocked');
+    stopAim(true);},2500);}
+function stopAim(silent){if(!aiming)return;aiming=false;window.removeEventListener('deviceorientationabsolute',onOrient);window.removeEventListener('deviceorientation',onOrient);
+  const had=aim&&aim.good;if(aim&&aim.raf)cancelAnimationFrame(aim.raf);aim=null;
+  document.querySelectorAll('.aimbtn').forEach(b=>{b.textContent='Point with phone';b.classList.remove('live');});$('aimLive').style.display='none';
+  if(had){save();render();if(cur())fillEdit();if(!silent)toast('Direction locked');}}
+document.querySelectorAll('.aimbtn').forEach(b=>b.onclick=()=>aiming?stopAim():startAim());
+
 
 // ---- list
 function renderList(){$('lCount').textContent=state.pins.length?`(${state.pins.length})`:'';
@@ -1674,7 +1722,7 @@ IDB.get('pins').then(j=>{let d=null;try{d=j?JSON.parse(j):null;}catch(e){}
   storageUI();}).catch(()=>storageUI());
 askPersist();
 // gentle reminder: a week since the last backup and pins have changed
-setTimeout(()=>{try{const t=new Date().toDateString();if(state.pins.length&&state.savedAt>lastBackup()&&Date.now()-lastBackup()>7*864e5&&localStorage.getItem('fieldpins.nag')!==t){
+setTimeout(()=>{try{const t=new Date().toDateString();if(state.pins.length&&state.savedAt>lastBackup()&&Date.now()-Math.max(lastBackup(),Math.min(...state.pins.map(p=>p.t||Date.now())))>7*864e5&&localStorage.getItem('fieldpins.nag')!==t){
   localStorage.setItem('fieldpins.nag',t);toast('Time for a backup: ☰ → Share backup');}}catch(e){}},4000);
 
 const xmlEsc=s=>String(s??'').replace(/[<>&'"]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;',"'":'&apos;','"':'&quot;'}[c]));
@@ -1749,7 +1797,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.3.0";
+const APP_VERSION="1.4.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}

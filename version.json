@@ -1,4 +1,4 @@
 {
-  "version": "1.3.0",
-  "notes": "Safer saving, map exports, GPS accuracy and notes on pins, 30% see-through panel"
+  "version": "1.4.0",
+  "notes": "Point pins with your phone: fixed compass aiming, with help if motion access is blocked"
 }
