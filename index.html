@@ -784,6 +784,11 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.pulse{animation:none}}
 .aimmsg .diag{margin-top:8px;font:12px/1.4 ui-monospace,monospace;color:#5a4a00;word-break:break-word}
 .aimmsg{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(255,246,214,.95)!important;color:#3d2f00!important;text-shadow:none!important;line-height:1.4}
+.trk{position:fixed;left:10px;right:72px;top:calc(env(safe-area-inset-top) + 58px);z-index:520;display:none;align-items:center;gap:8px;background:rgba(16,35,42,.92);color:#fff;border-radius:12px;padding:6px 6px 6px 12px;box-shadow:0 3px 12px rgba(0,0,0,.3);font-size:14px;cursor:pointer;font-variant-numeric:tabular-nums}
+.trk #trackTxt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trk b{font-size:16px}
+.tdot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 2px #fff}
+.trk button{width:36px;height:36px;border-radius:9px;background:rgba(255,255,255,.14);color:#fff;font-size:20px;line-height:1;flex:none}
+.upbar{top:calc(env(safe-area-inset-top) + 106px)!important}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -823,7 +828,7 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
   <input type="text" id="eLabel" placeholder="Label, e.g. Stand 3, NE corner" maxlength="60" aria-label="Label">
   <div class="swatches" id="eColors" style="margin-top:12px"></div>
   <p class="small" id="eQuick" style="margin:10px 0 0"></p>
-  <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn aimbtn" id="aimBtn2">Point with phone</button>
+  <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn aimbtn" id="aimBtn2">Point with phone</button><button class="btn" id="trackBtn">Distance to me</button>
     <span id="aimLive" class="aimlive" style="display:none"><span class="pulse"></span><b id="aimRead2"></b><span class="small">hold flat, aim the top</span></span></div>
   <div class="small aimmsg" id="aimMsg" style="display:none"></div>
   <div id="ePairWrap">
@@ -961,6 +966,7 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 </div>
 
 <div class="aim" id="aimRead"></div>
+<div class="trk" id="trackChip"><span class="tdot" id="trackDot"></span><span id="trackTxt"></span><button id="trackX" aria-label="Stop live distance">×</button></div>
 <div class="upbar" id="updateBar"><span id="updateText"></span><button id="updateNow">Update</button></div>
 <div class="toast" id="toast"></div>
 
@@ -1105,7 +1111,7 @@ const ContourLabels=L.Layer.extend({
     document.querySelectorAll('.leaflet-marker-icon').forEach(el=>{const r=el.getBoundingClientRect(),c=m.getContainer().getBoundingClientRect();
       placed.push([r.left-c.left-4,r.top-c.top-22,r.right-c.left+4,r.bottom-c.top+2]);});
     // ...and the on-screen controls, so no label hides under a button
-    {const c=m.getContainer().getBoundingClientRect();document.querySelectorAll('.top .chip,.zoom,.bar>*,.leaflet-control-attribution,.leaflet-control-scale,.upbar,.meas.show,.banner.show').forEach(el=>{const r=el.getBoundingClientRect();
+    {const c=m.getContainer().getBoundingClientRect();document.querySelectorAll('.top .chip,.trk,.zoom,.bar>*,.leaflet-control-attribution,.leaflet-control-scale,.upbar,.meas.show,.banner.show').forEach(el=>{const r=el.getBoundingClientRect();
       if(r.width&&r.height)placed.push([r.left-c.left-4,r.top-c.top-4,r.right-c.left+4,r.bottom-c.top+4]);});}
     const lines=[];
     for(const ln of this._lines){const txt=String(Math.round(units==='ft'?(ln.u===2?ln.e/0.3048:ln.e):(ln.u===2?ln.e:ln.e*0.3048)));
@@ -1263,8 +1269,9 @@ function drawOverlays(){ // cones + measured lines (markers untouched, so draggi
   if(state.pairs.length&&!dragging)scheduleLOS();
   for(const p of state.pins)if(p.spread>0)
     L.polygon(conePts(p.lat,p.lng,p.head,p.spread,p.len),{color:p.color,weight:2,fillColor:p.color,fillOpacity:.22,interactive:false}).addTo(coneLayer);
-  if(tipHandle&&cur())updateTip();}
-map.on('zoomend',()=>{if(state.pairs.length)drawOverlays();});
+  if(tipHandle&&cur())updateTip();
+  updateTrack();}
+map.on('zoomend',()=>{if(state.pairs.length)drawOverlays();updateTrack();});
 map.attributionControl.getContainer().addEventListener('click',e=>{if(e.target.tagName!=='A')e.currentTarget.classList.toggle('full');});
 
 function conePts(lat,lng,head,spread,len){const pts=[[lat,lng]],s=head-spread/2,steps=Math.max(2,Math.ceil(spread/4));
@@ -1279,7 +1286,7 @@ function render(){
     const m=L.marker([p.lat,p.lng],{icon:pinIcon(p),draggable:true,autoPan:true}).addTo(pinLayer);
     m.on('click',()=>openEdit(p.id));
     m.on('dragstart',()=>dragging=true);
-    m.on('drag',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;drawOverlays();});
+    m.on('drag',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;drawOverlays();updateTrack();});
     m.on('dragend',e=>{dragging=false;const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;p.moved=Date.now();save();render();fillElev(p);if(editId===p.id)fillEdit();});
     markers[p.id]=m;}
 }
@@ -1292,14 +1299,15 @@ function onPos(pos){const {latitude:lat,longitude:lng,accuracy:acc}=pos.coords;m
   else{meMarker.setLatLng([lat,lng]);meCircle.setLatLng([lat,lng]).setRadius(acc);}
   $('gpsDot').className='dot '+(acc<=25?'ok':'wait');$('gpsTxt').textContent='GPS ±'+Math.round(acc)+' m';
   $('dropBtn').disabled=false;
-  if(firstFix){firstFix=false;map.setView([lat,lng],17);}}
+  if(firstFix){firstFix=false;map.setView([lat,lng],17);}
+  updateTrack();}
 function onErr(e){$('gpsDot').className='dot bad';
   $('gpsTxt').textContent=e.code===1?'Location blocked – allow it in browser settings':(location.protocol!=='https:'&&location.hostname!=='localhost'?'GPS needs an https:// address':'No GPS signal yet');}
 let moveMe=false;
 if(PREVIEW){
   const fake=(lat,lng)=>onPos({coords:{latitude:lat,longitude:lng,accuracy:5}});
   fake(43.0731,-89.4012);
-  meMarker.on('drag',e=>{const ll=e.target.getLatLng();me.lat=ll.lat;me.lng=ll.lng;meCircle.setLatLng(ll);});
+  meMarker.on('drag',e=>{const ll=e.target.getLatLng();me.lat=ll.lat;me.lng=ll.lng;meCircle.setLatLng(ll);updateTrack();});
   $('gpsTxt').textContent='Simulated GPS';$('gpsDot').className='dot ok';
   $('layerBtn').onclick=()=>{moveMe=!moveMe;$('layerBtn').textContent=moveMe?'Tap map to place me…':'Move me';$('layerBtn').style.background=moveMe?'#ffe9a8':'';};
   map.on('click',e=>{if(!moveMe)return;fake(e.latlng.lat,e.latlng.lng);moveMe=false;$('layerBtn').textContent='Move me';$('layerBtn').style.background='';$('gpsTxt').textContent='Simulated GPS';});
@@ -1312,7 +1320,7 @@ $('centerBtn').onclick=()=>{if(me)map.setView([me.lat,me.lng],Math.max(map.getZo
 let lastColor=COLORS[4][1],lastSpread=60,suppressClickAt=0;
 function addPin(lat,lng,o={}){const n=state.pins.length+1;
   const p={id:uid(),lat,lng,label:'Pin '+n,color:lastColor,head:0,spread:0,len:100,t:Date.now(),...o};
-  state.pins.push(p);save();render();openEdit(p.id);fillElev(p);toast(p.spread?'Pin placed · facing '+Math.round(p.head)+'° '+card(p.head):'Pin placed');}
+  state.pins.push(p);state.track=p.id;save();render();openEdit(p.id);fillElev(p);toast(p.spread?'Pin placed · facing '+Math.round(p.head)+'° '+card(p.head):'Pin placed');}
 $('dropBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');addPin(me.lat,me.lng,{src:'gps',acc:Math.round(me.acc)});};
 
 // ---- press & hold to place; keep holding and drag to aim/stretch the cone; release to drop
@@ -1517,6 +1525,28 @@ $('measPins').onclick=()=>{if(meas.pts.length<2)return toast('Add at least two p
   state.pins.push(A,B);state.pairs.push([A.id,B.id]);save();endMeasure();render();fillElev(A);fillElev(B);toast('Two connected pins added at the ends');};
 map.on('zoomend',()=>{if(meas.on&&meas.pts.length>1)drawMeasureLine();});
 
+// ---- live distance from a pin to you (follows the newest pin unless you pick another)
+function fmtLive(m){return units==='ft'?(m<1609.344?Math.round(m/0.3048).toLocaleString()+' ft':(m/1609.344).toFixed(2)+' mi'):(m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km');}
+function updateTrack(){try{
+  const tl=updateTrack.layer||(updateTrack.layer=L.layerGroup().addTo(map));tl.clearLayers();
+  const p=state.track&&state.pins.find(q=>q.id===state.track),chip=$('trackChip');
+  if(!p){if(state.track)state.track=null;chip.style.display='none';return;}
+  chip.style.display='flex';$('trackDot').style.background=p.color;
+  if(!me){$('trackTxt').textContent=`${p.label||'Pin'}: waiting for GPS…`;return;}
+  const d=distBrg(p,me),back=distBrg(me,p);
+  if(d.d>0.5){
+    L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:'#fff',weight:5,opacity:.65,interactive:false}).addTo(tl);
+    L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:p.color,weight:2.5,dashArray:'2 7',lineCap:'round',interactive:false}).addTo(tl);
+    if(map.latLngToContainerPoint([p.lat,p.lng]).distanceTo(map.latLngToContainerPoint([me.lat,me.lng]))>130)mLabel([(p.lat+me.lat)/2,(p.lng+me.lng)/2],fmtLive(d.d),'tot').addTo(tl);}
+  $('trackTxt').innerHTML=`<b>${fmtLive(d.d)}</b> to ${esc(p.label||'Pin')}${d.d>1?` · it’s ${card(back.b)} of you`:''}${me.acc>12?` · GPS ±${Math.round(units==='ft'?me.acc/0.3048:me.acc)} ${units==='ft'?'ft':'m'}`:''}`;
+  if(editId===p.id)$('trackBtn').textContent='Stop distance';
+}catch(e){}}
+function setTrack(id){state.track=id;save();updateTrack();if(cur())$('trackBtn').textContent=state.track===cur().id?'Stop distance':'Distance to me';}
+$('trackX').onclick=e=>{e.stopPropagation();setTrack(null);};
+$('trackChip').onclick=()=>{const p=state.pins.find(q=>q.id===state.track);if(!p)return;
+  if(me)map.fitBounds(L.latLngBounds([[p.lat,p.lng],[me.lat,me.lng]]).pad(.35),{maxZoom:19});else map.setView([p.lat,p.lng],Math.max(map.getZoom(),17));};
+$('trackBtn').onclick=()=>{const p=cur();if(!p)return;setTrack(state.track===p.id?null:p.id);if(state.track)toast(`Showing live distance from ${p.label||'this pin'} to you`);};
+
 // ---- editor
 let editId=null;
 const cur=()=>state.pins.find(p=>p.id===editId);
@@ -1525,7 +1555,7 @@ function fillCoords(p){$('eCoords').textContent=`${p.lat.toFixed(6)}, ${p.lng.to
   if(document.activeElement!==$('eNotes'))$('eNotes').value=p.notes||'';
   $('eEye').value=+(units==='ft'?(p.eye??6):(p.eye??6)*0.3048).toFixed(1);document.querySelectorAll('.hunit').forEach(s=>s.textContent=units);}
 $('eEye').onchange=e=>{const p=cur();if(!p)return;const v=+e.target.value;if(!isFinite(v)||v<0)return;p.eye=units==='ft'?v:v/0.3048;save();drawOverlays();};
-function fillEdit(fromTip){const p=cur();if(!p)return;if(!fromTip)updateTip();
+function fillEdit(fromTip){const p=cur();if(!p)return;$('trackBtn').textContent=state.track===p.id?'Stop distance':'Distance to me';if(!fromTip)updateTip();
   $('eTitle').textContent=p.label||'Pin';$('eDot').style.background=p.color;
   document.querySelectorAll('.sw').forEach(s=>s.classList.toggle('on',s.dataset.c===p.color));
   $('eHead').value=p.head;$('eHeadV').textContent=Math.round(p.head)+'° '+card(p.head);
@@ -1568,7 +1598,7 @@ $('unitBtns').onclick=e=>{const u=e.target.dataset.u;if(!u)return;units=u;try{lo
 $('faceBtn').onclick=()=>{const p=cur();if(!partnersOf(p.id).length)return toast('Connect this pin to a same-color pin first');p.manual=false;save();render();fillEdit();toast('Facing its connected pin');};
 let delArm=0;
 $('delBtn').onclick=()=>{if(Date.now()-delArm>3000){delArm=Date.now();$('delBtn').textContent='Tap again to delete';setTimeout(()=>$('delBtn').textContent='Delete pin',3000);return;}
-  state.pins=state.pins.filter(p=>p.id!==editId);save();closeSheets();render();toast('Pin deleted');$('delBtn').textContent='Delete pin';};
+  if(state.track===editId)state.track=null;state.pins=state.pins.filter(p=>p.id!==editId);save();closeSheets();render();toast('Pin deleted');$('delBtn').textContent='Delete pin';};
 
 // ---- compass aiming: the pin's cone follows the direction the top of the phone points
 let aiming=false,aim=null,aimDiag=null;
@@ -1805,7 +1835,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.4.2";
+const APP_VERSION="1.5.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}

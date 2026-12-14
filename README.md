@@ -13,6 +13,8 @@ Allow location when asked. On iPhone, compass aiming asks for motion access the 
 - **Drop pin here**: pin at your GPS spot. **Press and hold** the map (or right-click on a
   computer) to place a pin anywhere; keep holding and drag to aim and stretch its cone.
 - **Tap a pin** to label, color, connect it to same-color pins, or open More options.
+- **Live distance**: after you place a pin, the bar at the top shows how far you are from it as you walk
+  (and which way it is). Tap a pin → **Distance to me** to switch pins; ✕ stops it.
 - **Connected pins** face each other and get a measured line; tap the line for line of sight.
 - **Ruler button** (or right-click → Measure distance): measure a multi-point path.
 - **Map**: background and layers. **Backdrop**: lay a screenshot under your pins.
