@@ -1,4 +1,4 @@
 {
-  "version": "1.10.1",
-  "notes": "Smoother map: contour numbers and the live distance line no longer flicker when you move around"
+  "version": "1.11.0",
+  "notes": "Faster: far less drawing at close zoom, smoother dragging and sliders"
 }

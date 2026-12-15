@@ -988,9 +988,11 @@ const COLORS=[['Red','#e5322d'],['Orange','#f28a1c'],['Yellow','#f2c80f'],['Gree
 const KEY='fieldpins.v1';
 let state={pins:[],pairs:[]};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.pins))state={...s,pins:s.pins,pairs:s.pairs||[]};}catch(e){}
+const perFrame=fn=>{let r=0;return(...a)=>{if(r)return;r=requestAnimationFrame(()=>{r=0;fn(...a);});};};
+const overlaysSoon=perFrame(()=>{drawOverlays();});
 const save=()=>{state.savedAt=Date.now();const j=JSON.stringify(state);let ok=true;try{localStorage.setItem(KEY,j);}catch(e){ok=false;}
-  try{IDB.put('pins',j).catch(()=>{if(!ok)toast('Could not save on this device');});}catch(e){if(!ok)toast('Could not save on this device');}
-  try{storageUI();if(persisted===null||persisted===false)askPersist();}catch(e){}};
+  clearTimeout(save.t);save.t=setTimeout(()=>{try{IDB.put('pins',JSON.stringify(state)).catch(()=>{if(!ok)toast('Could not save on this device');});}catch(e){if(!ok)toast('Could not save on this device');}
+    try{storageUI();if(persisted===null||persisted===false)askPersist();}catch(e){}},400);};
 const $=id=>document.getElementById(id);
 const toast=(m)=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200);};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -1040,7 +1042,7 @@ const AgsExport=L.TileLayer.extend({
   retryFailed(){for(const k in this._tiles){const el=this._tiles[k].el;if(el._failed){el._tries=0;this._retry(el,50);}}},
   getTileUrl(c){const [nw,se]=this._tileCoordsToNwSe(c),a=L.CRS.EPSG3857.project(nw),b=L.CRS.EPSG3857.project(se),o=this.options,px=o.px||1024;
     return `${o.svc}/${o.image?'exportImage':'export'}?bbox=${a.x},${b.y},${b.x},${a.y}&bboxSR=3857&imageSR=3857&size=${px},${px}${o.image?'':'&dpi='+Math.round(96*px/512)}&format=${o.fmt||'png32'}&transparent=${o.fmt==='jpg'?'false':'true'}${typeof o.extra==='function'?o.extra(c.z):(o.extra||'')}&f=image`;}});
-const ags=(svc,o)=>new AgsExport('',{svc,maxZoom:22,keepBuffer:2,...o});
+const ags=(svc,o)=>new AgsExport('',{svc,maxZoom:22,keepBuffer:2,updateWhenZooming:false,...o});
 // show/hide an overlay without throwing its tiles away
 function setOverlay(L2,on){
   const tiles=(L2 instanceof L.LayerGroup&&!(L2 instanceof ParcelLayer))?L2.getLayers():[L2];
@@ -1081,7 +1083,7 @@ const ParcelLayer=L.LayerGroup.extend({
       outFields:'OWNERNME1,OWNERNME2,SITEADRESS,PLACENAME,GISACRES,ASSDACRES,DEEDACRES,PROPCLASS,TAXPARCELID,PARCELID,CONAME',outSR:4326,geometryPrecision:6,resultRecordCount:2000,f:'geojson'});
     try{const d=await (await fetch(PARCELS+'?'+q)).json();if(tok!==this._req||!this._map)return;
       this.clearLayers();this.feats=(d.features||[]).filter(f=>f.geometry);
-      for(const f of this.feats){L.geoJSON(f,{interactive:false,style:{color:'#ffe14d',weight:1.6,opacity:this._op,fill:false}}).eachLayer(l=>this.addLayer(l));}
+      this._cv=this._cv||L.canvas({padding:0.3});for(const f of this.feats){L.geoJSON(f,{interactive:false,renderer:this._cv,style:{color:'#ffe14d',weight:1.6,opacity:this._op,fill:false}}).eachLayer(l=>this.addLayer(l));}
       this._have=b;if((d.features||[]).length>=2000)toast('Lots of parcels here; zoom in for all of them');
     }catch(e){if(tok===this._req)toast('Could not load property lines right now');}},
   at(ll){const x=ll.lng,y=ll.lat,inRing=r=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const [xi,yi]=r[i],[xj,yj]=r[j];if((yi>y)!==(yj>y)&&x<(xj-xi)*(y-yi)/(yj-yi)+xi)c=!c;}return c;};
@@ -1100,7 +1102,7 @@ const ContourLabels=L.Layer.extend({
     m.on('moveend',this._refresh,this);m.on('zoomstart',this._hide,this);m.on('viewreset zoomend',this._render,this);this._refresh();},
   onRemove(m){m.off('moveend',this._refresh,this);m.off('zoomstart',this._hide,this);m.off('viewreset zoomend',this._render,this);
     this._svg.remove();this._lines=[];this._loaded=null;this._req++;},
-  _resetCache(z){this._cz=z;this._done=new Set();this._boxes=[];this._items=[];this._grid=new Map();this._pinsAdded=false;},
+  _resetCache(z){this._cz=z;this._ps=new Map();this._items=[];this._grid=new Map();this._pinsAdded=false;},
   _hide(){this._svg.style.display='none';},
   async _refresh(){const m=this._map;if(!m)return;
     if(Math.round(m.getZoom())<CL_MIN_Z){this._svg.innerHTML='';this._resetCache();return;}
@@ -1123,31 +1125,42 @@ const ContourLabels=L.Layer.extend({
       const cell=g.get(gx+','+gy);if(cell)for(const p of cell)if(bx[0]<p[2]&&bx[2]>p[0]&&bx[1]<p[3]&&bx[3]>p[1])return true;}return false;},
   _add(bx){const g=this._grid,C=64;for(let gx=Math.floor(bx[0]/C);gx<=Math.floor(bx[2]/C);gx++)for(let gy=Math.floor(bx[1]/C);gy<=Math.floor(bx[3]/C);gy++){
       const k=gx+','+gy;(g.get(k)||g.set(k,[]).get(k)).push(bx);}},
-  _place(){const m=this._map;if(!m)return;const z=m.getZoom();if(this._cz!==z)this._resetCache(z);
-    const P=ll=>m.project(ll,z),H=12;let added=0;
+  _place(){const m=this._map;if(!m)return;const z=m.getZoom();if(this._cz!==z||this._items.length>25000)this._resetCache(z);
+    // Only the part of each line near the screen gets labels. Label spots are fixed points along each line
+    // (its middle, then every 280 px), so what is placed never moves; panning only fills in new spots.
+    const P=ll=>m.project(ll,z),H=12,pb=m.getPixelBounds(),S=m.getSize(),pad=Math.max(S.x,S.y)*0.6;
+    const vb=[pb.min.x-pad,pb.min.y-pad,pb.max.x+pad,pb.max.y+pad],inV=c=>c.x>vb[0]&&c.y>vb[1]&&c.x<vb[2]&&c.y<vb[3];
     if(!this._pinsAdded){this._pinsAdded=true;for(const p of state.pins){const c=P([p.lat,p.lng]);this._add([c.x-16,c.y-58,c.x+16,c.y+4]);}}  // keep clear of pins and their names
-    const todo=this._lines.filter(l=>!this._done.has(l.key)).sort((a,b)=>(b.index-a.index)||(a.e-b.e));
-    for(const ln of todo){this._done.add(ln.key);
+    const lines=this._lines.slice().sort((a,b)=>(b.index-a.index)||(a.e-b.e));
+    for(const ln of lines){
       const txt=String(Math.round(units==='ft'?(ln.u===2?ln.e/0.3048:ln.e):(ln.u===2?ln.e:ln.e*0.3048))),w=txt.length*(ln.index?6.6:6)+4;
-      for(const path of ln.paths){const pts=path.map(p=>P([p[1],p[0]])),cum=[0];
-        for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));
-        const len=cum[cum.length-1];if(len<w+16)continue;
+      ln.paths.forEach((path,pi)=>{const key=ln.key+'#'+pi;let st=this._ps.get(key);
+        if(!st){const pts=path.map(p=>P([p[1],p[0]])),cum=[0];let x0=1e12,y0=1e12,x1=-1e12,y1=-1e12;
+          for(let i=0;i<pts.length;i++){if(i)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));const q=pts[i];if(q.x<x0)x0=q.x;if(q.x>x1)x1=q.x;if(q.y<y0)y0=q.y;if(q.y>y1)y1=q.y;}
+          st={pts,cum,len:cum[cum.length-1],bb:[x0,y0,x1,y1],first:undefined,ks:new Set()};this._ps.set(key,st);}
+        if(st.len<w+16||st.bb[2]<vb[0]||st.bb[0]>vb[2]||st.bb[3]<vb[1]||st.bb[1]>vb[3])return;
+        const {pts,cum,len}=st;
         const at=s=>{let lo=0,hi=cum.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(cum[mid]<s)lo=mid;else hi=mid;}
           const seg=cum[hi]-cum[lo]||1,f=(s-cum[lo])/seg;return L.point(pts[lo].x+(pts[hi].x-pts[lo].x)*f,pts[lo].y+(pts[hi].y-pts[lo].y)*f);};
         const tryAt=s=>{const h=w/2+5;if(s-h<0||s+h>len)return false;const a=at(s-h),b=at(s+h),c=at(s);
           if(a.distanceTo(b)<(2*h)*0.9)return false;                                  // only on fairly straight stretches
           let ang=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;
           const r=ang*Math.PI/180,cs=Math.abs(Math.cos(r)),sn=Math.abs(Math.sin(r)),hw=(cs*w+sn*H)/2+2,hh=(sn*w+cs*H)/2+2,bx=[c.x-hw,c.y-hh,c.x+hw,c.y+hh];
-          if(this._hit(bx))return false;this._add(bx);this._items.push({ll:m.unproject(c,z),ang,txt,ix:ln.index});added++;return true;};
-        // one label near the middle of the line, then repeats every ~280 px; positions depend only on the line itself
-        const mid=len/2;let first=null;for(let k=0;k<40&&first==null;k++){const s=mid+(k%2?1:-1)*Math.ceil(k/2)*12;if(tryAt(s))first=s;}
-        if(first!=null){for(let s=first+280;s<len;s+=280){for(let d=0;d<=60;d+=12)if(tryAt(s+d)||tryAt(s-d))break;}
-          for(let s=first-280;s>0;s-=280){for(let d=0;d<=60;d+=12)if(tryAt(s+d)||tryAt(s-d))break;}}}}
-    if(added||!this._svg.childNodes.length)this._render();},
+          if(this._hit(bx))return false;this._add(bx);this._items.push({ll:m.unproject(c,z),px:c,ang,txt,ix:ln.index});return true;};
+        if(st.first===undefined){st.first=null;const mid=len/2;                         // anchor: the straight spot nearest the middle
+          for(let k=0;k<40;k++){const s0=mid+(k%2?1:-1)*Math.ceil(k/2)*12,h=w/2+5;if(s0-h<0||s0+h>len)continue;
+            const a=at(s0-h),b=at(s0+h);if(a.distanceTo(b)>=(2*h)*0.9){st.first=s0;break;}}}
+        if(st.first==null)return;
+        const kmin=-Math.floor(st.first/280),kmax=Math.floor((len-st.first)/280);
+        for(let k=kmin;k<=kmax;k++){if(st.ks.has(k))continue;const s0=st.first+k*280;if(!inV(at(s0)))continue;st.ks.add(k);
+          for(let d=0;d<=60;d+=12)if(tryAt(s0+d)||(d&&tryAt(s0-d)))break;}});}
+    this._render();},
   _render(){const m=this._map;if(!m||!this._items)return;if(this._cz!==m.getZoom()){this._place();return;}
     this._svg.style.display='';L.DomUtil.setPosition(this._svg,L.point(0,0));
-    this._svg.innerHTML=this._items.map(it=>{const p=m.latLngToLayerPoint(it.ll),x=p.x.toFixed(1),y=p.y.toFixed(1);
-      return `<text x="${x}" y="${y}" transform="rotate(${it.ang.toFixed(1)} ${x} ${y})" class="cl${it.ix?' ix':''}">${it.txt}</text>`;}).join('');},
+    const pb=m.getPixelBounds(),S=m.getSize(),pad=Math.max(S.x,S.y)*0.6,o=m.getPixelOrigin(),out=[];
+    for(const it of this._items){const c=it.px;if(c.x<pb.min.x-pad||c.y<pb.min.y-pad||c.x>pb.max.x+pad||c.y>pb.max.y+pad)continue;   // draw only what is near the screen
+      const x=(c.x-o.x).toFixed(1),y=(c.y-o.y).toFixed(1);out.push(`<text x="${x}" y="${y}" transform="rotate(${it.ang.toFixed(1)} ${x} ${y})" class="cl${it.ix?' ix':''}">${it.txt}</text>`);}
+    this._svg.innerHTML=out.join('');},
   _draw(){if(!this._map)return;this._resetCache(this._map.getZoom());this._place();this._render();}});   // full redo (units changed)
 const contourLabels=new ContourLabels();
 const OVER={
@@ -1241,26 +1254,38 @@ function fmtTotal(m){const ft=units==='ft';
   if(ft)return m<1609.344?`${(m/0.3048).toFixed(m<304.8?2:1)} ft`:`${(m/1609.344).toFixed(2)} mi`;
   return m<1000?`${m.toFixed(m<100?2:1)} m`:`${(m/1000).toFixed(2)} km`;}
 const mLabel=(ll,html,cls)=>L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'',html:`<div class="ml ${cls||''}">${html}</div>`,iconSize:[0,0]})});
-// Google-style measured path: casing + line, ticks every "nice" step, labels, 0 at start and total at end
+// Google-style measured path. The line and its end labels are drawn here; tick marks are drawn by drawTicks(),
+// only near the screen and as a few combined shapes, so long lines at close zoom stay fast.
+const tickJobs=new Map(),tickLayer=L.layerGroup().addTo(map);
+function clearTicks(layer){tickJobs.set(layer,[]);}
 function drawPath(lls,color,layer,endText,opt={}){
-  const segs=[];let D=0,PX=0;
-  for(let i=0;i<lls.length-1;i++){const a=lls[i],b=lls[i+1],d=distBrg(a,b).d,pa=map.latLngToContainerPoint(a),pb=map.latLngToContainerPoint(b),px=pa.distanceTo(pb);
-    segs.push({d,pa,pb,px,start:D});D+=d;PX+=px;}
+  let D=0;for(let i=0;i<lls.length-1;i++)D+=distBrg(lls[i],lls[i+1]).d;
   L.polyline(lls,{color:'#fff',weight:7,opacity:.9,lineCap:'round',lineJoin:'round',interactive:false}).addTo(layer);
   const line=L.polyline(lls,{color,weight:3.5,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(layer);
   if(lls.length>1&&!opt.noEnds){mLabel(lls[0],'0','end').addTo(layer);mLabel(lls[lls.length-1],endText||fmtTotal(D),'end tot').addTo(layer);}
-  if(PX<40||!D)return {line,D};
-  const pxPerM=PX/D,ns=niceStep(14/pxPerM),every=Math.max(1,Math.ceil(90/(ns.step*pxPerM)));
-  const vpts=lls.slice(1,-1).concat(opt.avoid||[]).map(ll=>map.latLngToContainerPoint(ll)).concat(me&&state.track?[map.latLngToContainerPoint([me.lat,me.lng])]:[]);   // keep tick labels off pins
-  for(let i=1,x=ns.step;x<D-ns.step*0.3;i++,x+=ns.step){
-    const s=segs.find(s=>x<=s.start+s.d)||segs[segs.length-1];if(!s.px)continue;
-    const f=(x-s.start)/s.d,ux=(s.pb.x-s.pa.x)/s.px,uy=(s.pb.y-s.pa.y)/s.px,nx=-uy,ny=ux,side=ny<0?-1:1;
-    const p=L.point(s.pa.x+(s.pb.x-s.pa.x)*f,s.pa.y+(s.pb.y-s.pa.y)*f),major=i%every===0,len=major?9:5;
-    const seg=[map.containerPointToLatLng(p),map.containerPointToLatLng(L.point(p.x+nx*side*len,p.y+ny*side*len))];
-    L.polyline(seg,{color:'#10232a',weight:major?4.5:3.5,opacity:.55,interactive:false}).addTo(layer);
-    L.polyline(seg,{color:'#fff',weight:major?2:1.5,opacity:1,interactive:false}).addTo(layer);
-    if(major&&x<D-ns.step*every*0.5&&!vpts.some(v=>v.distanceTo(p)<52))mLabel(map.containerPointToLatLng(L.point(p.x+nx*side*22,p.y+ny*side*22)),ns.fmt(x)).addTo(layer);}
+  if(D>0)(tickJobs.get(layer)||tickJobs.set(layer,[]).get(layer)).push({lls,avoid:opt.avoid||[]});
   return {line,D};}
+function drawTicks(){tickLayer.clearLayers();
+  const S=map.getSize(),pad=Math.max(S.x,S.y)*0.6,inView=p=>p.x>-pad&&p.y>-pad&&p.x<S.x+pad&&p.y<S.y+pad;
+  const minor=[],major=[],labels=[],meP=me&&state.track?[map.latLngToContainerPoint([me.lat,me.lng])]:[];
+  for(const jobs of tickJobs.values())for(const j of jobs){
+    const segs=[];let D=0,PX=0;
+    for(let i=0;i<j.lls.length-1;i++){const a=j.lls[i],b=j.lls[i+1],d=distBrg(a,b).d,pa=map.latLngToContainerPoint(a),pb=map.latLngToContainerPoint(b),px=pa.distanceTo(pb);
+      segs.push({d,pa,pb,px,start:D});D+=d;PX+=px;}
+    if(PX<40||!D)continue;
+    const pxPerM=PX/D,ns=niceStep(14/pxPerM),every=Math.max(1,Math.ceil(90/(ns.step*pxPerM)));
+    const vpts=j.lls.slice(1,-1).concat(j.avoid).map(ll=>map.latLngToContainerPoint(ll)).concat(meP);   // keep tick labels off pins and pills
+    let si=0;
+    for(let i=1,x=ns.step;x<D-ns.step*0.3;i++,x+=ns.step){
+      while(si<segs.length-1&&x>segs[si].start+segs[si].d)si++;const s=segs[si];if(!s.px)continue;
+      const f=(x-s.start)/s.d,p=L.point(s.pa.x+(s.pb.x-s.pa.x)*f,s.pa.y+(s.pb.y-s.pa.y)*f);if(!inView(p))continue;
+      const ux=(s.pb.x-s.pa.x)/s.px,uy=(s.pb.y-s.pa.y)/s.px,nx=-uy,ny=ux,side=ny<0?-1:1,mj=i%every===0,len=mj?9:5;
+      (mj?major:minor).push([map.containerPointToLatLng(p),map.containerPointToLatLng(L.point(p.x+nx*side*len,p.y+ny*side*len))]);
+      if(mj&&x<D-ns.step*every*0.5&&!vpts.some(v=>v.distanceTo(p)<52))labels.push([map.containerPointToLatLng(L.point(p.x+nx*side*22,p.y+ny*side*22)),ns.fmt(x)]);}}
+  if(minor.length){L.polyline(minor,{color:'#10232a',weight:3.5,opacity:.55,interactive:false}).addTo(tickLayer);L.polyline(minor,{color:'#fff',weight:1.5,interactive:false}).addTo(tickLayer);}
+  if(major.length){L.polyline(major,{color:'#10232a',weight:4.5,opacity:.55,interactive:false}).addTo(tickLayer);L.polyline(major,{color:'#fff',weight:2,interactive:false}).addTo(tickLayer);}
+  for(const [ll,t] of labels)mLabel(ll,t).addTo(tickLayer);}
+map.on('moveend',()=>drawTicks());
 // ---- elevation difference between pins (bare-earth elevation, feet internally)
 const hasElev=p=>p&&p.elev!=null&&p.elevAt===p.lat.toFixed(5)+','+p.lng.toFixed(5);
 const fmtDh=ft=>{const a=Math.abs(ft);if(a<0.5)return 'level';const v=units==='ft'?Math.round(a):Math.round(a*0.3048*10)/10;return `${ft>0?'↑':'↓'} ${v} ${units==='ft'?'ft':'m'}`;};
@@ -1347,15 +1372,16 @@ function drawRings(p){const ll=[p.lat,p.lng],inner=contrastColor(p.color);
 const circlePts=(p,ft)=>Array.from({length:49},(_,i)=>dest(p.lat,p.lng,i*7.5,ft*0.3048));
 // the last pin of a series gets rings instead of a view cone.
 // A series: pins named in sequence (1A, 1B, …) or any chain of 3+ connected pins.
+let finalCache=null;
 function finalPins(){const byId=Object.fromEntries(state.pins.map(p=>[p.id,p])),out=new Set();
   for(const g of groupsOf(byId)){const chain=chainOrder(g,byId);if(!chain)continue;
     const named=chain.every(p=>seqKey(p.label))&&new Set(chain.map(p=>seqKey(p.label).prefix)).size===1;
     if(chain.length>=3||named)out.add(chain[chain.length-1].id);}
   return out;}
 function drawOverlays(){ // cones + measured lines (markers untouched, so dragging stays smooth)
-  coneLayer.clearLayers();pairLayer.clearLayers();let dirty=false;
+  coneLayer.clearLayers();pairLayer.clearLayers();clearTicks(pairLayer);let dirty=false;
   const byId=Object.fromEntries(state.pins.map(p=>[p.id,p]));
-  const fin=finalPins();
+  const fin=finalCache=finalPins();
   for(const p of state.pins){if(fin.has(p.id))continue;const hand=state.pairs.find(pr=>!pr[2]&&(pr[0]===p.id||pr[1]===p.id)),mate=byId[hand?(hand[0]===p.id?hand[1]:hand[0]):partnersOf(p.id)[0]];
     if(mate&&!p.manual&&(hand||p.spread)){const h=Math.round(distBrg(p,mate).b);if(h!==p.head||!p.spread){p.head=h;if(!p.spread)p.spread=lastSpread;dirty=true;}}}   // paired pins face each other
   if(dirty&&!dragging)save();
@@ -1370,8 +1396,8 @@ function drawOverlays(){ // cones + measured lines (markers untouched, so draggi
   for(const p of state.pins)if(p.spread>0&&!fin.has(p.id))
     L.polygon(conePts(p.lat,p.lng,p.head,p.spread,p.len),{color:p.color,weight:2,fillColor:p.color,fillOpacity:.22,interactive:false}).addTo(coneLayer);
   if(tipHandle&&cur())updateTip();
-  updateTrack();}
-map.on('zoomend',()=>{if(state.pairs.length)drawOverlays();updateTrack();});
+  updateTrack();drawTicks();}
+map.on('zoomend',()=>{drawOverlays();});
 map.attributionControl.getContainer().addEventListener('click',e=>{if(e.target.tagName!=='A')e.currentTarget.classList.toggle('full');});
 
 function conePts(lat,lng,head,spread,len){const pts=[[lat,lng]],s=head-spread/2,steps=Math.max(2,Math.ceil(spread/4));
@@ -1386,7 +1412,7 @@ function render(){
     const m=L.marker([p.lat,p.lng],{icon:pinIcon(p),draggable:true,autoPan:true}).addTo(pinLayer);
     m.on('click',()=>openEdit(p.id));
     m.on('dragstart',()=>dragging=true);
-    m.on('drag',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;drawOverlays();updateTrack();});
+    m.on('drag',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;overlaysSoon();});
     m.on('dragend',e=>{dragging=false;const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;p.moved=Date.now();save();render();fillElev(p);if(editId===p.id)fillEdit();});
     markers[p.id]=m;}
 }
@@ -1469,11 +1495,11 @@ addEventListener('pointerup',pointerEnd);addEventListener('pointercancel',e=>{do
 // ---- cone tip handle while editing: drag it to rotate / stretch
 let tipHandle=null;
 function updateTip(){const p=cur();
-  if(!p||finalPins().has(p.id)){if(tipHandle){map.removeLayer(tipHandle);tipHandle=null;}return;}
+  if(!p||(finalCache||finalPins()).has(p.id)){if(tipHandle){map.removeLayer(tipHandle);tipHandle=null;}return;}
   const tip=dest(p.lat,p.lng,p.head,p.spread?p.len:Math.max(p.len,60));
   if(!tipHandle){tipHandle=L.marker(tip,{draggable:true,zIndexOffset:2500,icon:L.divIcon({className:'',html:'<div class="tip"></div>',iconSize:[36,36],iconAnchor:[18,18]})}).addTo(map);
     tipHandle.on('drag',e=>{const q=cur();if(!q)return;const db=distBrg(q,e.target.getLatLng());
-      q.manual=partnersOf(q.id).length>0;q.head=Math.round(db.b);q.len=Math.max(10,Math.min(2000,Math.round(db.d)));if(!q.spread)q.spread=lastSpread;render();fillEdit(true);});
+      q.manual=partnersOf(q.id).length>0;q.head=Math.round(db.b);q.len=Math.max(10,Math.min(2000,Math.round(db.d)));if(!q.spread)q.spread=lastSpread;overlaysSoon();panelSoon();});
     tipHandle.on('dragend',()=>{save();updateTip();});}
   else tipHandle.setLatLng(tip);
   tipHandle.getElement()&&(tipHandle.getElement().firstChild.style.color=p.color);}
@@ -1608,9 +1634,10 @@ ctx.onclick=e=>{const a=e.target.closest('[data-a]');if(!a)return;const ll=ctx._
   if(a.dataset.a==='copy'){const t=`${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`;navigator.clipboard&&navigator.clipboard.writeText(t).then(()=>toast('Copied '+t),()=>toast(t));}};
 const meas={on:false,pts:[],layer:L.layerGroup().addTo(map),ptLayer:L.layerGroup().addTo(map)};
 function startMeasure(){closeSheets();endMeasure();meas.on=true;meas.pts=[];$('measCard').classList.add('show');$('rulerBtn').classList.add('on');drawMeasureTool();}
-function endMeasure(){meas.on=false;meas.pts=[];meas.layer.clearLayers();meas.ptLayer.clearLayers();$('measCard').classList.remove('show');$('rulerBtn').classList.remove('on');}
+function endMeasure(){meas.on=false;meas.pts=[];meas.layer.clearLayers();clearTicks(meas.layer);drawTicks();meas.ptLayer.clearLayers();$('measCard').classList.remove('show');$('rulerBtn').classList.remove('on');}
 function addMeasurePt(ll){meas.pts.push(L.latLng(ll.lat,ll.lng));drawMeasureTool();}
-function drawMeasureLine(){meas.layer.clearLayers();const pts=meas.pts;let D=0;if(pts.length>1)D=drawPath(pts,'#1f6fe0',meas.layer).D;
+function drawMeasureLine(){meas.layer.clearLayers();clearTicks(meas.layer);const pts=meas.pts;let D=0;if(pts.length>1)D=drawPath(pts,'#1f6fe0',meas.layer).D;
+  drawTicks();
   $('measTotal').textContent=pts.length>1?fmtTotal(D):'0';
   let h=pts.length<2?(pts.length?'Click or tap the map to add the next point':'Click or tap the map to add points'):`${pts.length} points · drag a point to move it, click it to remove it`;
   if(pts.length>1){const a=distBrg(pts[pts.length-2],pts[pts.length-1]);h+=` · last leg ${Math.round(a.b)}° ${card(a.b)}`;}
@@ -1671,7 +1698,7 @@ function fillCoords(p){$('eCoords').textContent=`${p.lat.toFixed(6)}, ${p.lng.to
   if(document.activeElement!==$('eNotes'))$('eNotes').value=p.notes||'';
   $('eEye').value=+(units==='ft'?(p.eye??6):(p.eye??6)*0.3048).toFixed(1);document.querySelectorAll('.hunit').forEach(s=>s.textContent=units);}
 $('eEye').onchange=e=>{const p=cur();if(!p)return;const v=+e.target.value;if(!isFinite(v)||v<0)return;p.eye=units==='ft'?v:v/0.3048;save();drawOverlays();};
-function fillEdit(fromTip){const p=cur();if(!p)return;const isFin=finalPins().has(p.id);$('edit').classList.toggle('finalpin',isFin);$('ringBtn').textContent=p.rings?'Remove rings':(units==='ft'?'Add 33 / 10 ft rings':'Add rings (10 / 3 m)');$('ringBtn').classList.toggle('on',!!p.rings);$('trackBtn').textContent=state.track===p.id?'Stop distance':'Distance to me';if(!fromTip)updateTip();
+function fillEdit(fromTip){const p=cur();if(!p)return;const isFin=(finalCache||finalPins()).has(p.id);$('edit').classList.toggle('finalpin',isFin);$('ringBtn').textContent=p.rings?'Remove rings':(units==='ft'?'Add 33 / 10 ft rings':'Add rings (10 / 3 m)');$('ringBtn').classList.toggle('on',!!p.rings);$('trackBtn').textContent=state.track===p.id?'Stop distance':'Distance to me';if(!fromTip)updateTip();
   $('eTitle').textContent=p.label||'Pin';$('eDot').style.background=p.color;
   document.querySelectorAll('.sw').forEach(s=>s.classList.toggle('on',s.dataset.c===p.color));
   $('eHead').value=p.head;$('eHeadV').textContent=Math.round(p.head)+'° '+card(p.head);
@@ -1701,12 +1728,13 @@ const isPaired=(a,b)=>state.pairs.some(([x,y])=>(x===a&&y===b)||(x===b&&y===a));
 $('eLabel').oninput=e=>{const p=cur();p.label=e.target.value;$('eTitle').textContent=p.label||'Pin';
   clearTimeout(window._alT);window._alT=setTimeout(()=>{const before=p.color,added=autoLink();save();render();fillEdit(true);$('eDot').style.background=p.color;
     if(added.length){const other=added.map(([a,b])=>state.pins.find(q=>q.id===(a===p.id?b:a))).filter(Boolean).map(q=>q.label).join(' and ');toast(`Connected ${p.label} to ${other}${before!==p.color?' (color matched)':''}`);}},350);
-  save();render();};
+  save();if(markers[p.id])markers[p.id].setIcon(pinIcon(p));updateTrack();};
 $('eColors').onclick=e=>{const c=e.target.dataset.c;if(!c)return;const p=cur();
   const lost=state.pairs.some(([a,b])=>a===p.id||b===p.id);
   const grp=seqGroup(p);if(grp.length>1){grp.forEach(q=>q.color=c);lastColor=c;save();render();fillEdit();return toast(`Color changed for all ${grp.length} pins in ${seqKey(p.label).prefix}`);}
   p.color=c;lastColor=c;save();render();fillEdit();if(lost)toast('Lines removed – paired pins must share a color');};
-const upd=(k,el)=>el.oninput=e=>{const p=cur();p[k]=+e.target.value;if(k==='head'&&partnersOf(p.id).length)p.manual=true;save();render();fillEdit();};
+const panelSoon=perFrame(()=>fillEdit(true));
+const upd=(k,el)=>el.oninput=e=>{const p=cur();p[k]=+e.target.value;if(k==='head'&&partnersOf(p.id).length)p.manual=true;save();overlaysSoon();panelSoon();};
 upd('head',$('eHead'));upd('spread',$('eSpread'));upd('len',$('eLen'));
 $('ePairs').onclick=e=>{const q=e.target.closest('[data-q]');if(!q)return;const a=editId,b=q.dataset.q;
   const key=[a,b].sort().join('|');state.noAuto=state.noAuto||[];
@@ -1960,7 +1988,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.10.1";
+const APP_VERSION="1.11.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
