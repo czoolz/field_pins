@@ -1,4 +1,4 @@
 {
-  "version": "1.7.0",
-  "notes": "Elevation difference on lines, chains and live distance"
+  "version": "1.8.0",
+  "notes": "Optional 33 ft and 10 ft rings around a pin"
 }
