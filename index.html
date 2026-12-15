@@ -796,7 +796,7 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 .pill{position:absolute;transform:translate(-50%,-50%);background:rgba(20,24,22,.85);color:#fff;font:700 11.5px/1.35 system-ui,-apple-system,sans-serif;padding:1px 8px;border-radius:99px;border:1.5px solid;white-space:nowrap;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.3);font-variant-numeric:tabular-nums}
 .pill.below{transform:translate(-50%,12px)}.pill.tot{font-size:12px;padding:2px 9px}.pill .sm{font-weight:600;opacity:.85}
 .pill .blk{color:#ffb4ab}.pill.live{border-style:dashed}
-#edit.finalpin #aimBtn2,#edit.finalpin #ringBtn,#edit.finalpin #coneSec{display:none}
+#edit.finalpin #aimBtn2,#edit.finalpin #ringBtn,#edit.finalpin #coneSec,#edit.ringpin #aimBtn2,#edit.ringpin #coneSec{display:none}
 #hideBtn{border-top:1px solid var(--line);display:grid;place-items:center;position:relative}
 #hideBtn .slash{display:none}#hideBtn.on{background:#10232a;color:#fff}#hideBtn.on .slash{display:inline}
 .hbadge{position:absolute;top:3px;right:3px;min-width:16px;height:16px;border-radius:8px;background:#e5322d;color:#fff;font:700 10px/16px system-ui,sans-serif;padding:0 4px;display:none}
@@ -1385,6 +1385,7 @@ const circlePts=(p,ft)=>Array.from({length:49},(_,i)=>dest(p.lat,p.lng,i*7.5,ft*
 // the last pin of a series gets rings instead of a view cone.
 // A series: pins named in sequence (1A, 1B, …) or any chain of 3+ connected pins.
 let finalCache=null;
+const noCone=(p,fin)=>!!(p.rings||(fin||finalCache||finalPins()).has(p.id)); // rings replace the view cone
 function finalPins(){const byId=Object.fromEntries(state.pins.map(p=>[p.id,p])),out=new Set();
   for(const g of groupsOf(byId)){const chain=chainOrder(g,byId);if(!chain)continue;
     const named=chain.every(p=>seqKey(p.label))&&new Set(chain.map(p=>seqKey(p.label).prefix)).size===1;
@@ -1406,7 +1407,7 @@ function drawOverlays(){ // cones + measured lines (markers untouched, so draggi
   coneLayer.clearLayers();pairLayer.clearLayers();clearTicks(pairLayer);let dirty=false;
   const vis=visPins(),byId=Object.fromEntries(vis.map(p=>[p.id,p]));
   const fin=finalCache=finalPins();
-  for(const p of vis){if(fin.has(p.id))continue;const hand=state.pairs.find(pr=>!pr[2]&&(pr[0]===p.id||pr[1]===p.id)),mate=byId[hand?(hand[0]===p.id?hand[1]:hand[0]):partnersOf(p.id)[0]];
+  for(const p of vis){if(noCone(p,fin))continue;const hand=state.pairs.find(pr=>!pr[2]&&(pr[0]===p.id||pr[1]===p.id)),mate=byId[hand?(hand[0]===p.id?hand[1]:hand[0]):partnersOf(p.id)[0]];
     if(mate&&!p.manual&&(hand||p.spread)){const h=Math.round(distBrg(p,mate).b);if(h!==p.head||!p.spread){p.head=h;if(!p.spread)p.spread=lastSpread;dirty=true;}}}   // paired pins face each other
   if(dirty&&!dragging)save();
   for(const g of groupsOf(byId)){
@@ -1417,7 +1418,7 @@ function drawOverlays(){ // cones + measured lines (markers untouched, so draggi
     mLabel(c,`Group total ${fmtTotal(g.total)}`,'tot gt').addTo(pairLayer);}
   if(state.pairs.length&&!dragging)scheduleLOS();
   for(const p of vis)if(p.rings||fin.has(p.id))drawRings(p);
-  for(const p of vis)if(p.spread>0&&!fin.has(p.id))
+  for(const p of vis)if(p.spread>0&&!noCone(p,fin))
     L.polygon(conePts(p.lat,p.lng,p.head,p.spread,p.len),{color:p.color,weight:2,fillColor:p.color,fillOpacity:.22,interactive:false}).addTo(coneLayer);
   if(tipHandle&&cur())updateTip();
   updateTrack();drawTicks();}
@@ -1520,7 +1521,7 @@ addEventListener('pointerup',pointerEnd);addEventListener('pointercancel',e=>{do
 // ---- cone tip handle while editing: drag it to rotate / stretch
 let tipHandle=null;
 function updateTip(){const p=cur();
-  if(!p||(finalCache||finalPins()).has(p.id)){if(tipHandle){map.removeLayer(tipHandle);tipHandle=null;}return;}
+  if(!p||noCone(p)){if(tipHandle){map.removeLayer(tipHandle);tipHandle=null;}return;}
   const tip=dest(p.lat,p.lng,p.head,p.spread?p.len:Math.max(p.len,60));
   if(!tipHandle){tipHandle=L.marker(tip,{draggable:true,zIndexOffset:2500,icon:L.divIcon({className:'',html:'<div class="tip"></div>',iconSize:[36,36],iconAnchor:[18,18]})}).addTo(map);
     tipHandle.on('drag',e=>{const q=cur();if(!q)return;const db=distBrg(q,e.target.getLatLng());
@@ -1710,7 +1711,7 @@ function setTrack(id){state.track=id;save();updateTrack();if(cur())$('trackBtn')
 $('trackX').onclick=e=>{e.stopPropagation();setTrack(null);};
 $('trackChip').onclick=()=>{const p=state.pins.find(q=>q.id===state.track);if(!p)return;
   if(me)map.fitBounds(L.latLngBounds([[p.lat,p.lng],[me.lat,me.lng]]).pad(.35),{maxZoom:19});else map.setView([p.lat,p.lng],Math.max(map.getZoom(),17));};
-$('ringBtn').onclick=()=>{const p=cur();if(!p)return;p.rings=!p.rings;save();drawOverlays();fillEdit(true);if(p.rings){keepRingsVisible(p);toast(`Rings added around ${p.label||'the pin'}`);}};
+$('ringBtn').onclick=()=>{const p=cur();if(!p)return;p.rings=!p.rings;save();drawOverlays();fillEdit(true);updateTip();if(p.rings){stopAim(true);keepRingsVisible(p);toast(`Rings added around ${p.label||'the pin'}. View cone hidden.`);}else if(p.spread)toast('Rings removed. View cone is back.');};
 function keepRingsVisible(p){const r=map.latLngToContainerPoint(dest(p.lat,p.lng,90,33*0.3048)).distanceTo(map.latLngToContainerPoint([p.lat,p.lng]));
   if(r<80)map.setView([p.lat,p.lng],Math.max(map.getZoom(),20),{animate:false});keepPinVisible();}
 
@@ -1735,7 +1736,7 @@ function fillCoords(p){$('eCoords').textContent=`${p.lat.toFixed(6)}, ${p.lng.to
   if(document.activeElement!==$('eNotes'))$('eNotes').value=p.notes||'';
   $('eEye').value=+(units==='ft'?(p.eye??6):(p.eye??6)*0.3048).toFixed(1);document.querySelectorAll('.hunit').forEach(s=>s.textContent=units);}
 $('eEye').onchange=e=>{const p=cur();if(!p)return;const v=+e.target.value;if(!isFinite(v)||v<0)return;p.eye=units==='ft'?v:v/0.3048;save();drawOverlays();};
-function fillEdit(fromTip){const p=cur();if(!p)return;const isFin=(finalCache||finalPins()).has(p.id);$('edit').classList.toggle('finalpin',isFin);$('ringBtn').textContent=p.rings?'Remove rings':(units==='ft'?'Add 33 / 10 ft rings':'Add rings (10 / 3 m)');$('ringBtn').classList.toggle('on',!!p.rings);$('trackBtn').textContent=state.track===p.id?'Stop distance':'Distance to me';if(!fromTip)updateTip();
+function fillEdit(fromTip){const p=cur();if(!p)return;const isFin=(finalCache||finalPins()).has(p.id);$('edit').classList.toggle('finalpin',isFin);$('edit').classList.toggle('ringpin',!!p.rings&&!isFin);$('ringBtn').textContent=p.rings?'Remove rings':(units==='ft'?'Add 33 / 10 ft rings':'Add rings (10 / 3 m)');$('ringBtn').classList.toggle('on',!!p.rings);$('trackBtn').textContent=state.track===p.id?'Stop distance':'Distance to me';if(!fromTip)updateTip();
   $('eTitle').textContent=p.label||'Pin';$('eDot').style.background=p.color;
   document.querySelectorAll('.sw').forEach(s=>s.classList.toggle('on',s.dataset.c===p.color));
   $('eHead').value=p.head;$('eHeadV').textContent=Math.round(p.head)+'° '+card(p.head);
@@ -1747,7 +1748,7 @@ function fillEdit(fromTip){const p=cur();if(!p)return;const isFin=(finalCache||f
     :'<span class="small">No other pins are this color yet.</span>';
   $('ePairWrap').style.display=mates.length||$('edit').classList.contains('more')?'':'none';
   const gr=groupsOf(Object.fromEntries(state.pins.map(q=>[q.id,q]))).find(g=>g.nodes.includes(p.id));
-  $('eQuick').textContent=(isFin?'Last pin in the series: shown with the 33 ft and 10 ft rings instead of a view cone. ':'')+(gr&&gr.edges.length>1?`Connected group: ${gr.nodes.length} pins, ${gr.edges.length} segments, total ${fmtTotal(gr.total)}${(()=>{const ps=gr.nodes.map(id=>state.pins.find(q=>q.id===id));if(!ps.every(hasElev))return '';const es=ps.map(q=>q.elev);return `, elevation range ${fmtElev(Math.min(...es))}–${fmtElev(Math.max(...es))}`;})()}. `:'')+(p.elev!=null?`Elevation ${fmtElev(p.elev)}. `:'')+(p.spread?`Facing ${Math.round(p.head)}° ${card(p.head)} · ${fmtTotal(p.len)}${partnersOf(p.id).length&&!p.manual?' (toward its connected pin)':''}. Drag the round handle at the cone tip to re-aim.`:'No cone yet. Drag the round handle on the map to aim one.');
+  $('eQuick').textContent=(isFin?'Last pin in the series: shown with the 33 ft and 10 ft rings instead of a view cone. ':p.rings?'Rings on: the view cone is hidden. Remove rings to bring it back. ':'')+(gr&&gr.edges.length>1?`Connected group: ${gr.nodes.length} pins, ${gr.edges.length} segments, total ${fmtTotal(gr.total)}${(()=>{const ps=gr.nodes.map(id=>state.pins.find(q=>q.id===id));if(!ps.every(hasElev))return '';const es=ps.map(q=>q.elev);return `, elevation range ${fmtElev(Math.min(...es))}–${fmtElev(Math.max(...es))}`;})()}. `:'')+(p.elev!=null?`Elevation ${fmtElev(p.elev)}. `:'')+(isFin||p.rings?'':p.spread?`Facing ${Math.round(p.head)}° ${card(p.head)} · ${fmtTotal(p.len)}${partnersOf(p.id).length&&!p.manual?' (toward its connected pin)':''}. Drag the round handle at the cone tip to re-aim.`:'No cone yet. Drag the round handle on the map to aim one.');
   fillCoords(p);}
 function openEdit(id){if(aiming)stopAim(true);$('aimMsg').style.display='none';editId=id;$('eLabel').value=cur().label||'';$('edit').classList.remove('more');$('moreBtn').textContent='More options';fillEdit();openSheet('edit');keepPinVisible();}
 function keepPinVisible(){requestAnimationFrame(()=>{const p=cur();if(!p)return;
@@ -1976,7 +1977,7 @@ function toKML(){const cols=[...new Set(state.pins.map(p=>p.color))];
   const styles=cols.map(c=>`<Style id="c${c.slice(1)}"><IconStyle><color>${kmlColor(c,'ff')}</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle><LineStyle><color>${kmlColor(c,'ff')}</color><width>3</width></LineStyle><PolyStyle><color>${kmlColor(c,'55')}</color></PolyStyle></Style>`).join('');
   const pins=state.pins.map(p=>`<Placemark><name>${xmlEsc(p.label||'Pin')}</name><styleUrl>#c${p.color.slice(1)}</styleUrl><description>${xmlEsc(pinInfo(p).join('\n'))}</description><TimeStamp><when>${new Date(p.t).toISOString()}</when></TimeStamp><Point><coordinates>${p.lng},${p.lat}${p.elev!=null?','+(p.elev*0.3048).toFixed(1):''}</coordinates></Point></Placemark>`).join('');
   const fin=finalPins();
-  const cones=state.pins.filter(p=>p.spread>0&&!fin.has(p.id)).map(p=>`<Placemark><name>${xmlEsc((p.label||'Pin')+' view')}</name><styleUrl>#c${p.color.slice(1)}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${conePts(p.lat,p.lng,p.head,p.spread,p.len).concat([[p.lat,p.lng]]).map(q=>q[1]+','+q[0]).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
+  const cones=state.pins.filter(p=>p.spread>0&&!noCone(p,fin)).map(p=>`<Placemark><name>${xmlEsc((p.label||'Pin')+' view')}</name><styleUrl>#c${p.color.slice(1)}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${conePts(p.lat,p.lng,p.head,p.spread,p.len).concat([[p.lat,p.lng]]).map(q=>q[1]+','+q[0]).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('');
   const rings=state.pins.filter(p=>p.rings||fin.has(p.id)).map(p=>RINGS.map(r=>`<Placemark><name>${xmlEsc(`${p.label||'Pin'} ${r.ft} ft ring`)}</name><styleUrl>#c${p.color.slice(1)}</styleUrl><Polygon><outerBoundaryIs><LinearRing><coordinates>${circlePts(p,r.ft).map(q=>q[1]+','+q[0]).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`).join('')).join('');
   const lines=pairList().map(([A,B])=>{const d=distBrg(A,B),los=state.los&&state.los[pairKey(A,B)];return `<Placemark><name>${xmlEsc(`${A.label||'Pin'} ↔ ${B.label||'Pin'} · ${fmtTotal(d.d)}`)}</name><styleUrl>#c${A.color.slice(1)}</styleUrl><description>${xmlEsc(`${fmtTotal(d.d)}, ${Math.round(d.b)}° ${card(d.b)}${los?(los.blocked?'. View blocked by terrain':'. Clear view (terrain only)'):''}`)}</description><LineString><tessellate>1</tessellate><coordinates>${A.lng},${A.lat} ${B.lng},${B.lat}</coordinates></LineString></Placemark>`;}).join('');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Field Pins ${stamp()}</name>${styles}<Folder><name>Pins</name>${pins}</Folder><Folder><name>View cones</name>${cones}</Folder><Folder><name>Rings</name>${rings}</Folder><Folder><name>Connections</name>${lines}</Folder></Document></kml>`;}
@@ -1986,7 +1987,7 @@ function toGPX(){const w=state.pins.map(p=>`<wpt lat="${p.lat}" lon="${p.lng}">$
 function toGeoJSON(){const f=[],fin=finalPins();
   for(const p of state.pins){f.push({type:'Feature',geometry:{type:'Point',coordinates:[p.lng,p.lat]},properties:{name:p.label||'Pin',color:p.color,elevation_ft:p.elev!=null?+p.elev.toFixed(1):null,facing_deg:p.spread?Math.round(p.head):null,cone_width_deg:p.spread||null,cone_length_m:p.spread?Math.round(p.len):null,location_source:p.src||'map',gps_accuracy_m:p.acc??null,dropped:new Date(p.t).toISOString(),moved:p.moved?new Date(p.moved).toISOString():null,notes:p.notes||''}});
     if(p.rings||fin.has(p.id))for(const r of RINGS)f.push({type:'Feature',geometry:{type:'Polygon',coordinates:[circlePts(p,r.ft).map(q=>[q[1],q[0]])]},properties:{name:`${p.label||'Pin'} ${r.ft} ft ring`,color:p.color,kind:'ring',radius_ft:r.ft}});
-    if(p.spread>0&&!fin.has(p.id))f.push({type:'Feature',geometry:{type:'Polygon',coordinates:[conePts(p.lat,p.lng,p.head,p.spread,p.len).concat([[p.lat,p.lng]]).map(q=>[q[1],q[0]])]},properties:{name:(p.label||'Pin')+' view',color:p.color,kind:'view cone'}});}
+    if(p.spread>0&&!noCone(p,fin))f.push({type:'Feature',geometry:{type:'Polygon',coordinates:[conePts(p.lat,p.lng,p.head,p.spread,p.len).concat([[p.lat,p.lng]]).map(q=>[q[1],q[0]])]},properties:{name:(p.label||'Pin')+' view',color:p.color,kind:'view cone'}});}
   for(const [A,B] of pairList()){const d=distBrg(A,B),los=state.los&&state.los[pairKey(A,B)];f.push({type:'Feature',geometry:{type:'LineString',coordinates:[[A.lng,A.lat],[B.lng,B.lat]]},properties:{name:`${A.label||'Pin'} ↔ ${B.label||'Pin'}`,color:A.color,kind:'connection',distance_m:+d.d.toFixed(2),bearing_deg:Math.round(d.b),line_of_sight:los?(los.blocked?'blocked':'clear'):null}});}
   return JSON.stringify({type:'FeatureCollection',name:'Field Pins '+stamp(),features:f},null,1);}
 function toCSV(){const q=v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
@@ -2039,7 +2040,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.13.0";
+const APP_VERSION="1.14.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}

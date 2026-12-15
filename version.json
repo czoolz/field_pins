@@ -1,4 +1,4 @@
 {
-  "version": "1.13.0",
-  "notes": "Eye on each set in the pin list to hide or show that set"
+  "version": "1.14.0",
+  "notes": "Turning on rings for a pin hides its view cone"
 }
