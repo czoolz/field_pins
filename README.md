@@ -22,6 +22,8 @@ Allow location when asked. On iPhone, compass aiming asks for motion access the 
   in order and share a color. After a pin named 1A, the next pin you drop is named 1B automatically.
 - **Rings**: tap a pin → **Add 33 / 10 ft rings** for a dashed 33 ft circle and a solid 10 ft circle,
   each shaded (also in the Google Earth and GIS exports).
+  The **last pin of a series** (1A, 1B, 1C… or any chain of 3+ connected pins) always shows the rings
+  and no view cone.
 - **Elevation difference**: lines show the rise or drop between pins (↑12 ft), with the grade when tapped;
   chains show the net change and total climb/descent; the live-distance bar says if the pin is higher or lower than you.
 - **Ruler button** (or right-click → Measure distance): measure a multi-point path.
