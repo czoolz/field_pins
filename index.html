@@ -756,7 +756,7 @@ textarea{width:100%;height:120px;font:13px ui-monospace,monospace;border:1px sol
 #losChart{width:100%;min-height:170px}
 .upbar{position:fixed;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 58px);z-index:960;background:#10232a;color:#fff;border-radius:12px;padding:10px 14px;display:none;align-items:center;gap:10px;box-shadow:0 4px 14px rgba(0,0,0,.3);font-size:14px}
 .upbar span{flex:1}.upbar button{background:#fff;color:#0b5d63;font-weight:700;border-radius:8px;height:36px;padding:0 14px}
-.clsvg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.clsvg{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .cl{font:600 10px system-ui,-apple-system,sans-serif;fill:#6b4310;stroke:#fff;stroke-width:3px;stroke-opacity:.9;paint-order:stroke;stroke-linejoin:round;text-anchor:middle;dominant-baseline:central}
 .cl.ix{font-weight:700;font-size:10.5px;fill:#5a3508}
 /* compact, see-through pin panel */
@@ -1092,64 +1092,63 @@ const parcelLayer=new ParcelLayer({opacity:.9});
 const CONT='https://carto.nationalmap.gov/arcgis/rest/services/contours/MapServer';
 const CL_MIN_Z=14,CL_HIDE='&layers=hide:1,3,5,7,10,12,15,17,20,28';   // server label layers we replace
 const ContourLabels=L.Layer.extend({
+  // Labels are placed once per zoom level at fixed spots on each line (in map pixels, which don't change when
+  // you pan), so panning never moves or re-shuffles them. New lines get labels around the existing ones.
   onAdd(m){this._pane=m.getPane('clabels')||m.createPane('clabels');this._pane.style.zIndex=455;this._pane.style.pointerEvents='none';
     this._svg=L.SVG.create('svg');this._svg.setAttribute('class','clsvg');this._pane.appendChild(this._svg);
-    this._lines=[];this._loaded=null;this._req=0;
-    m.on('moveend',this._refresh,this);m.on('zoomstart',this._hide,this);this._refresh();},
-  onRemove(m){m.off('moveend',this._refresh,this);m.off('zoomstart',this._hide,this);this._svg.remove();this._lines=[];this._loaded=null;this._req++;},
+    this._lines=[];this._loaded=null;this._req=0;this._resetCache();
+    m.on('moveend',this._refresh,this);m.on('zoomstart',this._hide,this);m.on('viewreset zoomend',this._render,this);this._refresh();},
+  onRemove(m){m.off('moveend',this._refresh,this);m.off('zoomstart',this._hide,this);m.off('viewreset zoomend',this._render,this);
+    this._svg.remove();this._lines=[];this._loaded=null;this._req++;},
+  _resetCache(z){this._cz=z;this._done=new Set();this._boxes=[];this._items=[];this._grid=new Map();this._pinsAdded=false;},
   _hide(){this._svg.style.display='none';},
   async _refresh(){const m=this._map;if(!m)return;
-    if(Math.round(m.getZoom())<CL_MIN_Z){this._svg.innerHTML='';return;}
-    this._svg.style.display='';this._draw();
+    if(Math.round(m.getZoom())<CL_MIN_Z){this._svg.innerHTML='';this._resetCache();return;}
+    this._svg.style.display='';this._place();
     const b=m.getBounds(),z=Math.min(Math.round(m.getZoom()),17);
     if(this._loaded&&this._loaded.b.contains(b)&&this._loaded.z===z)return;
-    const pb=b.pad(.4),tok=++this._req,off=(360/(256*2**z))*0.8;   // simplify to under a pixel
+    const pb=b.pad(.6),tok=++this._req,off=(360/(256*2**z))*0.8;   // simplify to under a pixel
     const q=id=>{const u=`${CONT}/${id}/query?`+new URLSearchParams({where:'1=1',geometry:[pb.getWest(),pb.getSouth(),pb.getEast(),pb.getNorth()].map(v=>v.toFixed(6)).join(','),
         geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'contourelevation,contourunits',returnGeometry:true,outSR:4326,
         maxAllowableOffset:off,geometryPrecision:6,resultRecordCount:2000,f:'json'});
       return fetch(u).then(r=>r.json()).catch(()=>jsonp(u));};
     try{const [ix,im]=await Promise.all([q(25),q(26)]);if(tok!==this._req||!this._map)return;
       const take=(r,index)=>((r&&r.features)||[]).filter(f=>f.geometry&&f.geometry.paths).map(f=>({e:f.attributes.contourelevation,u:f.attributes.contourunits,index,paths:f.geometry.paths}));
-      this._lines=take(ix,true).concat(take(im,false));this._loaded={b:pb,z};this._draw();
+      const fresh=take(ix,true).concat(take(im,false)),seen=new Set(this._lines.map(l=>l.key));
+      for(const l of fresh){const p0=l.paths[0][0],pn=l.paths[0][l.paths[0].length-1];l.key=`${l.e}|${p0[0].toFixed(5)},${p0[1].toFixed(5)}|${pn[0].toFixed(5)},${pn[1].toFixed(5)}|${l.paths.length}`;if(!seen.has(l.key)){this._lines.push(l);seen.add(l.key);}}
+      if(this._lines.length>6000)this._lines=this._lines.slice(-6000);
+      this._loaded={b:pb,z};this._place();
     }catch(e){}},
-  _draw(){const m=this._map;if(!m||!this._lines.length){if(this._svg)this._svg.innerHTML='';return;}
-    const S=m.getSize(),tl=m.containerPointToLayerPoint([0,0]);L.DomUtil.setPosition(this._svg,tl);
-    this._svg.setAttribute('width',S.x);this._svg.setAttribute('height',S.y);this._svg.setAttribute('viewBox',`0 0 ${S.x} ${S.y}`);
-    const placed=[],out=[],M=10,H=12;
-    const hit=bx=>placed.some(p=>bx[0]<p[2]&&bx[2]>p[0]&&bx[1]<p[3]&&bx[3]>p[1]);
-    // obstacles: pins and their labels
-    document.querySelectorAll('.leaflet-marker-icon').forEach(el=>{const r=el.getBoundingClientRect(),c=m.getContainer().getBoundingClientRect();
-      placed.push([r.left-c.left-4,r.top-c.top-22,r.right-c.left+4,r.bottom-c.top+2]);});
-    // ...and the on-screen controls, so no label hides under a button
-    {const c=m.getContainer().getBoundingClientRect();document.querySelectorAll('.top .chip,.trk,.zoom,.bar>*,.leaflet-control-attribution,.leaflet-control-scale,.upbar,.meas.show,.banner.show').forEach(el=>{const r=el.getBoundingClientRect();
-      if(r.width&&r.height)placed.push([r.left-c.left-4,r.top-c.top-4,r.right-c.left+4,r.bottom-c.top+4]);});}
-    const lines=[];
-    for(const ln of this._lines){const txt=String(Math.round(units==='ft'?(ln.u===2?ln.e/0.3048:ln.e):(ln.u===2?ln.e:ln.e*0.3048)));
-      const w=txt.length*(ln.index?6.6:6)+4;
-      for(const path of ln.paths){const pts=path.map(p=>m.latLngToContainerPoint([p[1],p[0]]));
-        let minx=1e9,miny=1e9,maxx=-1e9,maxy=-1e9;for(const p of pts){if(p.x<minx)minx=p.x;if(p.x>maxx)maxx=p.x;if(p.y<miny)miny=p.y;if(p.y>maxy)maxy=p.y;}
-        if(maxx<0||maxy<0||minx>S.x||miny>S.y)continue;
-        const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));
+  _hit(bx){const g=this._grid,C=64;for(let gx=Math.floor(bx[0]/C);gx<=Math.floor(bx[2]/C);gx++)for(let gy=Math.floor(bx[1]/C);gy<=Math.floor(bx[3]/C);gy++){
+      const cell=g.get(gx+','+gy);if(cell)for(const p of cell)if(bx[0]<p[2]&&bx[2]>p[0]&&bx[1]<p[3]&&bx[3]>p[1])return true;}return false;},
+  _add(bx){const g=this._grid,C=64;for(let gx=Math.floor(bx[0]/C);gx<=Math.floor(bx[2]/C);gx++)for(let gy=Math.floor(bx[1]/C);gy<=Math.floor(bx[3]/C);gy++){
+      const k=gx+','+gy;(g.get(k)||g.set(k,[]).get(k)).push(bx);}},
+  _place(){const m=this._map;if(!m)return;const z=m.getZoom();if(this._cz!==z)this._resetCache(z);
+    const P=ll=>m.project(ll,z),H=12;let added=0;
+    if(!this._pinsAdded){this._pinsAdded=true;for(const p of state.pins){const c=P([p.lat,p.lng]);this._add([c.x-16,c.y-58,c.x+16,c.y+4]);}}  // keep clear of pins and their names
+    const todo=this._lines.filter(l=>!this._done.has(l.key)).sort((a,b)=>(b.index-a.index)||(a.e-b.e));
+    for(const ln of todo){this._done.add(ln.key);
+      const txt=String(Math.round(units==='ft'?(ln.u===2?ln.e/0.3048:ln.e):(ln.u===2?ln.e:ln.e*0.3048))),w=txt.length*(ln.index?6.6:6)+4;
+      for(const path of ln.paths){const pts=path.map(p=>P([p[1],p[0]])),cum=[0];
+        for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+pts[i].distanceTo(pts[i-1]));
         const len=cum[cum.length-1];if(len<w+16)continue;
-        lines.push({txt,w,pts,cum,len,index:ln.index,labels:[]});}}
-    const at=(l,s)=>{let lo=0,hi=l.cum.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(l.cum[mid]<s)lo=mid;else hi=mid;}
-      const seg=l.cum[hi]-l.cum[lo]||1,f=(s-l.cum[lo])/seg;return L.point(l.pts[lo].x+(l.pts[hi].x-l.pts[lo].x)*f,l.pts[lo].y+(l.pts[hi].y-l.pts[lo].y)*f);};
-    const tryAt=(l,s)=>{const h=l.w/2+5;if(s-h<0||s+h>l.len)return false;
-      const a=at(l,s-h),b=at(l,s+h),c=at(l,s);if(a.distanceTo(b)<(2*h)*0.9)return false;           // only on fairly straight stretches
-      if(c.x<M||c.y<M||c.x>S.x-M||c.y>S.y-M)return false;
-      let ang=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;
-      const r=ang*Math.PI/180,cs=Math.abs(Math.cos(r)),sn=Math.abs(Math.sin(r)),hw=(cs*l.w+sn*H)/2+2,hh=(sn*l.w+cs*H)/2+2;
-      const bx=[c.x-hw,c.y-hh,c.x+hw,c.y+hh];if(hit(bx))return false;
-      placed.push(bx);l.labels.push(s);out.push(`<text x="${c.x.toFixed(1)}" y="${c.y.toFixed(1)}" transform="rotate(${ang.toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)})" class="cl${l.index?' ix':''}">${l.txt}</text>`);return true;};
-    const visMid=l=>{let a=-1,b=-1;for(let i=0;i<l.pts.length;i++){const p=l.pts[i];if(p.x>=0&&p.y>=0&&p.x<=S.x&&p.y<=S.y){if(a<0)a=l.cum[i];b=l.cum[i];}}return a<0?l.len/2:(a+b)/2;};
-    lines.sort((p,q)=>(q.index-p.index)||(q.len-p.len));
-    // pass 1: one label per line, as near the middle of its visible part as fits
-    for(const l of lines){const mid=visMid(l);for(let k=0;k<60;k++){const s=mid+(k%2?1:-1)*Math.ceil(k/2)*12;if(tryAt(l,s))break;}}
-    // pass 2: repeat along long lines, about every 280 px
-    for(const l of lines){if(!l.labels.length)continue;
-      for(let s=l.labels[0]+280;s<l.len;s+=280){for(let d=0;d<=60;d+=12)if(tryAt(l,s+d)||tryAt(l,s-d))break;}
-      for(let s=l.labels[0]-280;s>0;s-=280){for(let d=0;d<=60;d+=12)if(tryAt(l,s+d)||tryAt(l,s-d))break;}}
-    this._svg.innerHTML=out.join('');}});
+        const at=s=>{let lo=0,hi=cum.length-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(cum[mid]<s)lo=mid;else hi=mid;}
+          const seg=cum[hi]-cum[lo]||1,f=(s-cum[lo])/seg;return L.point(pts[lo].x+(pts[hi].x-pts[lo].x)*f,pts[lo].y+(pts[hi].y-pts[lo].y)*f);};
+        const tryAt=s=>{const h=w/2+5;if(s-h<0||s+h>len)return false;const a=at(s-h),b=at(s+h),c=at(s);
+          if(a.distanceTo(b)<(2*h)*0.9)return false;                                  // only on fairly straight stretches
+          let ang=Math.atan2(b.y-a.y,b.x-a.x)*180/Math.PI;if(ang>90)ang-=180;if(ang<-90)ang+=180;
+          const r=ang*Math.PI/180,cs=Math.abs(Math.cos(r)),sn=Math.abs(Math.sin(r)),hw=(cs*w+sn*H)/2+2,hh=(sn*w+cs*H)/2+2,bx=[c.x-hw,c.y-hh,c.x+hw,c.y+hh];
+          if(this._hit(bx))return false;this._add(bx);this._items.push({ll:m.unproject(c,z),ang,txt,ix:ln.index});added++;return true;};
+        // one label near the middle of the line, then repeats every ~280 px; positions depend only on the line itself
+        const mid=len/2;let first=null;for(let k=0;k<40&&first==null;k++){const s=mid+(k%2?1:-1)*Math.ceil(k/2)*12;if(tryAt(s))first=s;}
+        if(first!=null){for(let s=first+280;s<len;s+=280){for(let d=0;d<=60;d+=12)if(tryAt(s+d)||tryAt(s-d))break;}
+          for(let s=first-280;s>0;s-=280){for(let d=0;d<=60;d+=12)if(tryAt(s+d)||tryAt(s-d))break;}}}}
+    if(added||!this._svg.childNodes.length)this._render();},
+  _render(){const m=this._map;if(!m||!this._items)return;if(this._cz!==m.getZoom()){this._place();return;}
+    this._svg.style.display='';L.DomUtil.setPosition(this._svg,L.point(0,0));
+    this._svg.innerHTML=this._items.map(it=>{const p=m.latLngToLayerPoint(it.ll),x=p.x.toFixed(1),y=p.y.toFixed(1);
+      return `<text x="${x}" y="${y}" transform="rotate(${it.ang.toFixed(1)} ${x} ${y})" class="cl${it.ix?' ix':''}">${it.txt}</text>`;}).join('');},
+  _draw(){if(!this._map)return;this._resetCache(this._map.getZoom());this._place();this._render();}});   // full redo (units changed)
 const contourLabels=new ContourLabels();
 const OVER={
   leafoff:{name:'Leaf-off aerial photo (WI DNR)',note:'Spring photos taken before leaf-out (WROC, mostly 3–6 inch). See trails, water and deadfall under the canopy.',layer:ags('https://dnrmaps.wi.gov/arcgis_image/rest/services/DW_Imagery/EN_Image_Basemap_Latest_Leaf_Off_Raster_Tile/MapServer',{fmt:'jpg',px:768,minZoom:10,maxNativeZoom:19,zIndex:2,attribution:'Leaf-off imagery: WROC / WI DNR'})},
@@ -1633,17 +1632,21 @@ map.on('zoomend',()=>{if(meas.on&&meas.pts.length>1)drawMeasureLine();});
 // ---- live distance from a pin to you (follows the newest pin unless you pick another)
 function fmtLive(m){return units==='ft'?(m<1609.344?Math.round(m/0.3048).toLocaleString()+' ft':(m/1609.344).toFixed(2)+' mi'):(m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km');}
 function updateTrack(){try{
-  const tl=updateTrack.layer||(updateTrack.layer=L.layerGroup().addTo(map));tl.clearLayers();
+  const tl=updateTrack.layer||(updateTrack.layer=L.layerGroup().addTo(map));
   const p=state.track&&state.pins.find(q=>q.id===state.track),chip=$('trackChip');
-  if(!p){if(state.track)state.track=null;chip.style.display='none';return;}
+  if(!p){if(state.track)state.track=null;chip.style.display='none';tl.clearLayers();updateTrack.pid=null;return;}
   chip.style.display='flex';$('trackDot').style.background=p.color;
-  if(!me){$('trackTxt').textContent=`${p.label||'Pin'}: waiting for GPS…`;return;}
-  const d=distBrg(p,me),back=distBrg(me,p);
-  if(d.d>0.5){
-    L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:'#fff',weight:5,opacity:.65,interactive:false}).addTo(tl);
-    L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:p.color,weight:2.5,dashArray:'2 7',lineCap:'round',interactive:false}).addTo(tl);
-    const midPt=map.latLngToContainerPoint([(p.lat+me.lat)/2,(p.lng+me.lng)/2]);
-    if(map.latLngToContainerPoint([p.lat,p.lng]).distanceTo(map.latLngToContainerPoint([me.lat,me.lng]))>130&&!state.pins.some(q=>map.latLngToContainerPoint([q.lat,q.lng]).distanceTo(midPt)<55))pillLabel([(p.lat+me.lat)/2,(p.lng+me.lng)/2],fmtLive(d.d),p.color,'live').addTo(tl);}
+  if(!me){$('trackTxt').textContent=`${p.label||'Pin'}: waiting for GPS…`;tl.clearLayers();updateTrack.pid=null;return;}
+  const d=distBrg(p,me),back=distBrg(me,p),T=updateTrack;
+  if(T.pid!==p.id||T.color!==p.color){tl.clearLayers();T.pid=p.id;T.color=p.color;
+    T.casing=L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:'#fff',weight:5,opacity:.65,interactive:false}).addTo(tl);
+    T.line=L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:p.color,weight:2.5,dashArray:'2 7',lineCap:'round',interactive:false}).addTo(tl);
+    T.pill=pillLabel([p.lat,p.lng],'',p.color,'live');}
+  const ll=[[p.lat,p.lng],[me.lat,me.lng]];T.casing.setLatLngs(ll);T.line.setLatLngs(ll);
+  const midPt=map.latLngToContainerPoint([(p.lat+me.lat)/2,(p.lng+me.lng)/2]);
+  const showPill=d.d>0.5&&map.latLngToContainerPoint([p.lat,p.lng]).distanceTo(map.latLngToContainerPoint([me.lat,me.lng]))>130&&!state.pins.some(q=>map.latLngToContainerPoint([q.lat,q.lng]).distanceTo(midPt)<55);
+  if(showPill){T.pill.setLatLng([(p.lat+me.lat)/2,(p.lng+me.lng)/2]);if(!tl.hasLayer(T.pill))T.pill.addTo(tl);const el=T.pill.getElement();if(el)el.firstChild.textContent=fmtLive(d.d);}
+  else if(tl.hasLayer(T.pill))tl.removeLayer(T.pill);
   if(!updateTrack.mePt||distBrg(updateTrack.mePt,me).d>12){const at={lat:me.lat,lng:me.lng};updateTrack.mePt=at;
     elevAt(me.lat,me.lng).then(v=>{if(updateTrack.mePt===at){updateTrack.meElev=v;updateTrack();}}).catch(()=>{});}
   const rel=hasElev(p)&&updateTrack.meElev!=null?p.elev-updateTrack.meElev:null;
@@ -1957,7 +1960,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.10.0";
+const APP_VERSION="1.10.1";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
