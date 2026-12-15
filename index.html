@@ -797,6 +797,11 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 .pill.below{transform:translate(-50%,12px)}.pill.tot{font-size:12px;padding:2px 9px}.pill .sm{font-weight:600;opacity:.85}
 .pill .blk{color:#ffb4ab}.pill.live{border-style:dashed}
 #edit.finalpin #aimBtn2,#edit.finalpin #ringBtn,#edit.finalpin #coneSec{display:none}
+#hideBtn{border-top:1px solid var(--line);display:grid;place-items:center;position:relative}
+#hideBtn .slash{display:none}#hideBtn.on{background:#10232a;color:#fff}#hideBtn.on .slash{display:inline}
+.hbadge{position:absolute;top:3px;right:3px;min-width:16px;height:16px;border-radius:8px;background:#e5322d;color:#fff;font:700 10px/16px system-ui,sans-serif;padding:0 4px;display:none}
+#hideBtn.on .hbadge{display:block}
+#lItems .it.hid{opacity:.55}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -901,7 +906,7 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
   <p class="small">Tip: press and hold the map (or right-click on a computer) to place a pin. Use the ruler button or right-click → Measure distance to measure a path. Keep holding and drag to aim and stretch its cone, then let go. While editing a pin, drag the round handle at the cone's tip to re-aim it. Drag a pin to move it.</p>
 </div>
 
-<div class="zoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><div class="zl" id="zLvl"></div><button id="rulerBtn" aria-label="Measure distance" title="Measure distance"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 17 17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke-linecap="round"/></svg></button></div>
+<div class="zoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button><div class="zl" id="zLvl"></div><button id="hideBtn" aria-label="Hide all pins" title="Hide all pins"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><span class="hbadge" id="hideBadge"></span></button><button id="rulerBtn" aria-label="Measure distance" title="Measure distance"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 17 17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke-linecap="round"/></svg></button></div>
 
 <div class="banner" id="banner">
   <b id="bnTitle"></b><span id="bnText" class="small" style="color:#cfe0e3"></span>
@@ -1378,11 +1383,14 @@ function finalPins(){const byId=Object.fromEntries(state.pins.map(p=>[p.id,p])),
     const named=chain.every(p=>seqKey(p.label))&&new Set(chain.map(p=>seqKey(p.label).prefix)).size===1;
     if(chain.length>=3||named)out.add(chain[chain.length-1].id);}
   return out;}
+// ---- hide all pins: pins that existed when you tapped the eye are hidden; new ones stay visible
+const isHidden=p=>!!(state.hideAt&&(p.t||0)<=state.hideAt);
+const visPins=()=>state.hideAt?state.pins.filter(p=>!isHidden(p)):state.pins;
 function drawOverlays(){ // cones + measured lines (markers untouched, so dragging stays smooth)
   coneLayer.clearLayers();pairLayer.clearLayers();clearTicks(pairLayer);let dirty=false;
-  const byId=Object.fromEntries(state.pins.map(p=>[p.id,p]));
+  const vis=visPins(),byId=Object.fromEntries(vis.map(p=>[p.id,p]));
   const fin=finalCache=finalPins();
-  for(const p of state.pins){if(fin.has(p.id))continue;const hand=state.pairs.find(pr=>!pr[2]&&(pr[0]===p.id||pr[1]===p.id)),mate=byId[hand?(hand[0]===p.id?hand[1]:hand[0]):partnersOf(p.id)[0]];
+  for(const p of vis){if(fin.has(p.id))continue;const hand=state.pairs.find(pr=>!pr[2]&&(pr[0]===p.id||pr[1]===p.id)),mate=byId[hand?(hand[0]===p.id?hand[1]:hand[0]):partnersOf(p.id)[0]];
     if(mate&&!p.manual&&(hand||p.spread)){const h=Math.round(distBrg(p,mate).b);if(h!==p.head||!p.spread){p.head=h;if(!p.spread)p.spread=lastSpread;dirty=true;}}}   // paired pins face each other
   if(dirty&&!dragging)save();
   for(const g of groupsOf(byId)){
@@ -1392,8 +1400,8 @@ function drawOverlays(){ // cones + measured lines (markers untouched, so draggi
     const ps=g.nodes.map(id=>byId[id]),c=[ps.reduce((s,p)=>s+p.lat,0)/ps.length,ps.reduce((s,p)=>s+p.lng,0)/ps.length];
     mLabel(c,`Group total ${fmtTotal(g.total)}`,'tot gt').addTo(pairLayer);}
   if(state.pairs.length&&!dragging)scheduleLOS();
-  for(const p of state.pins)if(p.rings||fin.has(p.id))drawRings(p);
-  for(const p of state.pins)if(p.spread>0&&!fin.has(p.id))
+  for(const p of vis)if(p.rings||fin.has(p.id))drawRings(p);
+  for(const p of vis)if(p.spread>0&&!fin.has(p.id))
     L.polygon(conePts(p.lat,p.lng,p.head,p.spread,p.len),{color:p.color,weight:2,fillColor:p.color,fillOpacity:.22,interactive:false}).addTo(coneLayer);
   if(tipHandle&&cur())updateTip();
   updateTrack();drawTicks();}
@@ -1403,12 +1411,13 @@ map.attributionControl.getContainer().addEventListener('click',e=>{if(e.target.t
 function conePts(lat,lng,head,spread,len){const pts=[[lat,lng]],s=head-spread/2,steps=Math.max(2,Math.ceil(spread/4));
   for(let i=0;i<=steps;i++)pts.push(dest(lat,lng,s+spread*i/steps,len));return pts;}
 function render(){
-  pinLayer.clearLayers();
+  pinLayer.clearLayers();try{hideUI();}catch(e){}
   // drop pairs whose pins no longer exist or no longer share a color
   const byId=Object.fromEntries(state.pins.map(p=>[p.id,p]));
   state.pairs=state.pairs.filter(([a,b])=>byId[a]&&byId[b]&&byId[a].color===byId[b].color);
   drawOverlays();
-  for(const p of state.pins){
+  for(const k in markers)delete markers[k];
+  for(const p of visPins()){
     const m=L.marker([p.lat,p.lng],{icon:pinIcon(p),draggable:true,autoPan:true}).addTo(pinLayer);
     m.on('click',()=>openEdit(p.id));
     m.on('dragstart',()=>dragging=true);
@@ -1445,7 +1454,7 @@ $('centerBtn').onclick=()=>{if(me)map.setView([me.lat,me.lng],Math.max(map.getZo
 // ---- add pins
 let lastColor=COLORS[4][1],lastSpread=60,suppressClickAt=0;
 function addPin(lat,lng,o={}){const n=state.pins.length+1;
-  let label='Pin '+n,color=lastColor;const prev=state.pins.slice().sort((a,b)=>(b.t||0)-(a.t||0))[0],k=prev&&seqKey(prev.label);
+  let label='Pin '+n,color=lastColor;const prev=visPins().slice().sort((a,b)=>(b.t||0)-(a.t||0))[0],k=prev&&seqKey(prev.label);
   if(k&&k.letter<'Z'){const used=new Set(seqGroup(prev).map(q=>seqKey(q.label).letter));let L2=String.fromCharCode(k.letter.charCodeAt(0)+1);
     while(used.has(L2)&&L2<'Z')L2=String.fromCharCode(L2.charCodeAt(0)+1);
     if(!used.has(L2)){const m=String(prev.label).trim().match(SEQ);label=m[1]+(/\s$/.test(String(prev.label).trim().slice(0,-1))?' ':'')+(m[2]===m[2].toLowerCase()?L2.toLowerCase():L2);color=prev.color;}}
@@ -1660,8 +1669,8 @@ map.on('zoomend',()=>{if(meas.on&&meas.pts.length>1)drawMeasureLine();});
 function fmtLive(m){return units==='ft'?(m<1609.344?Math.round(m/0.3048).toLocaleString()+' ft':(m/1609.344).toFixed(2)+' mi'):(m<1000?Math.round(m)+' m':(m/1000).toFixed(2)+' km');}
 function updateTrack(){try{
   const tl=updateTrack.layer||(updateTrack.layer=L.layerGroup().addTo(map));
-  const p=state.track&&state.pins.find(q=>q.id===state.track),chip=$('trackChip');
-  if(!p){if(state.track)state.track=null;chip.style.display='none';tl.clearLayers();updateTrack.pid=null;return;}
+  const p=state.track&&visPins().find(q=>q.id===state.track),chip=$('trackChip');
+  if(!p){if(state.track&&!state.pins.some(q=>q.id===state.track))state.track=null;chip.style.display='none';tl.clearLayers();updateTrack.pid=null;return;}
   chip.style.display='flex';$('trackDot').style.background=p.color;
   if(!me){$('trackTxt').textContent=`${p.label||'Pin'}: waiting for GPS…`;tl.clearLayers();updateTrack.pid=null;return;}
   const d=distBrg(p,me),back=distBrg(me,p),T=updateTrack;
@@ -1688,6 +1697,15 @@ $('trackChip').onclick=()=>{const p=state.pins.find(q=>q.id===state.track);if(!p
 $('ringBtn').onclick=()=>{const p=cur();if(!p)return;p.rings=!p.rings;save();drawOverlays();fillEdit(true);if(p.rings){keepRingsVisible(p);toast(`Rings added around ${p.label||'the pin'}`);}};
 function keepRingsVisible(p){const r=map.latLngToContainerPoint(dest(p.lat,p.lng,90,33*0.3048)).distanceTo(map.latLngToContainerPoint([p.lat,p.lng]));
   if(r<80)map.setView([p.lat,p.lng],Math.max(map.getZoom(),20),{animate:false});keepPinVisible();}
+
+function hideUI(){const n=state.hideAt?state.pins.filter(isHidden).length:0,b=$('hideBtn');
+  b.classList.toggle('on',!!state.hideAt);$('hideBadge').textContent=n>99?'99+':n;
+  b.setAttribute('aria-label',state.hideAt?`Show all pins (${n} hidden)`:'Hide all pins');b.title=b.getAttribute('aria-label');}
+function setHidden(on){const n=state.pins.length;
+  if(on){closeSheets();state.hideAt=Date.now();}else state.hideAt=null;
+  save();render();hideUI();
+  toast(on?(n?`${n} pin${n>1?'s':''} hidden. New pins will show. Tap the eye to bring them back.`:'Pins hidden. New pins will show.'):'All pins showing');}
+$('hideBtn').onclick=()=>setHidden(!state.hideAt);
 $('trackBtn').onclick=()=>{const p=cur();if(!p)return;setTrack(state.track===p.id?null:p.id);if(state.track)toast(`Showing live distance from ${p.label||'this pin'} to you`);};
 
 // ---- editor
@@ -1819,10 +1837,10 @@ document.querySelectorAll('.aimbtn').forEach(b=>b.onclick=()=>aiming?stopAim():s
 function renderList(){$('lCount').textContent=state.pins.length?`(${state.pins.length})`:'';
   $('lItems').innerHTML=state.pins.length?state.pins.map(p=>{const n=state.pairs.filter(([a,b])=>a===p.id||b===p.id).length;
     const dd=me?' · '+fmtD(distBrg(me,p).d)+' away':'';
-    return `<button class="it" data-id="${p.id}"><span class="c" style="background:${p.color}"></span><span class="t"><b>${esc(p.label||'Pin')}</b><span class="small">${p.spread?'facing '+Math.round(p.head)+'° '+card(p.head):'no cone'}${n?' · '+n+' line'+(n>1?'s':''):''}${dd}</span></span></button>`;}).join('')
+    return `<button class="it${isHidden(p)?' hid':''}" data-id="${p.id}"><span class="c" style="background:${p.color}"></span><span class="t"><b>${esc(p.label||'Pin')}${isHidden(p)?' <span class="small">(hidden)</span>':''}</b><span class="small">${p.spread?'facing '+Math.round(p.head)+'° '+card(p.head):'no cone'}${n?' · '+n+' line'+(n>1?'s':''):''}${dd}</span></span></button>`;}).join('')
     :'<div class="empty">No pins yet. Tap “Drop pin here”.</div>';}
 $('listBtn').onclick=()=>{renderList();storageUI();openSheet('list');};
-$('lItems').onclick=e=>{const it=e.target.closest('[data-id]');if(!it)return;const p=state.pins.find(q=>q.id===it.dataset.id);map.setView([p.lat,p.lng],Math.max(map.getZoom(),17));openEdit(p.id);};
+$('lItems').onclick=e=>{const it=e.target.closest('[data-id]');if(!it)return;const p=state.pins.find(q=>q.id===it.dataset.id);if(isHidden(p))setHidden(false);map.setView([p.lat,p.lng],Math.max(map.getZoom(),17));openEdit(p.id);};
 
 // ---- backup
 const dump=()=>JSON.stringify({app:'fieldpins',v:1,saved:new Date().toISOString(),...state},null,1);
@@ -1988,7 +2006,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.11.0";
+const APP_VERSION="1.12.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}

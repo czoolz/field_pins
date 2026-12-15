@@ -26,6 +26,8 @@ Allow location when asked. On iPhone, compass aiming asks for motion access the 
   and no view cone.
 - **Elevation difference**: lines show the rise or drop between pins (↑12 ft), with the grade when tapped;
   chains show the net change and total climb/descent; the live-distance bar says if the pin is higher or lower than you.
+- **Eye button**: hide all pins to focus on new ones (pins you drop afterward stay visible); tap again to
+  bring everything back. Hidden pins stay saved and are marked in the ☰ list.
 - **Ruler button** (or right-click → Measure distance): measure a multi-point path.
 - **Map**: background and layers. **Backdrop**: lay a screenshot under your pins.
 - **☰ → Share backup / Copy as text / Load text**: back up pins, or move them between phones or browsers.

@@ -1,4 +1,4 @@
 {
-  "version": "1.11.0",
-  "notes": "Faster: far less drawing at close zoom, smoother dragging and sliders"
+  "version": "1.12.0",
+  "notes": "Eye button to hide all pins and bring them back"
 }
