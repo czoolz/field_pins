@@ -789,6 +789,7 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 .tdot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 2px #fff}
 .trk button{width:36px;height:36px;border-radius:9px;background:rgba(255,255,255,.14);color:#fff;font-size:20px;line-height:1;flex:none}
 .upbar{top:calc(env(safe-area-inset-top) + 106px)!important}
+.ml.gt{background:rgba(16,35,42,.8);padding:2px 7px;border-radius:7px;text-shadow:none}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -1242,6 +1243,7 @@ function drawPath(lls,color,layer,endText){
   if(lls.length>1){mLabel(lls[0],'0','end').addTo(layer);mLabel(lls[lls.length-1],endText||fmtTotal(D),'end tot').addTo(layer);}
   if(PX<40||!D)return {line,D};
   const pxPerM=PX/D,ns=niceStep(14/pxPerM),every=Math.max(1,Math.ceil(90/(ns.step*pxPerM)));
+  const vpts=lls.slice(1,-1).map(ll=>map.latLngToContainerPoint(ll)).concat(me&&state.track?[map.latLngToContainerPoint([me.lat,me.lng])]:[]);   // keep tick labels off pins
   for(let i=1,x=ns.step;x<D-ns.step*0.3;i++,x+=ns.step){
     const s=segs.find(s=>x<=s.start+s.d)||segs[segs.length-1];if(!s.px)continue;
     const f=(x-s.start)/s.d,ux=(s.pb.x-s.pa.x)/s.px,uy=(s.pb.y-s.pa.y)/s.px,nx=-uy,ny=ux,side=ny<0?-1:1;
@@ -1249,7 +1251,7 @@ function drawPath(lls,color,layer,endText){
     const seg=[map.containerPointToLatLng(p),map.containerPointToLatLng(L.point(p.x+nx*side*len,p.y+ny*side*len))];
     L.polyline(seg,{color:'#10232a',weight:major?4.5:3.5,opacity:.55,interactive:false}).addTo(layer);
     L.polyline(seg,{color:'#fff',weight:major?2:1.5,opacity:1,interactive:false}).addTo(layer);
-    if(major&&x<D-ns.step*every*0.5)mLabel(map.containerPointToLatLng(L.point(p.x+nx*side*22,p.y+ny*side*22)),ns.fmt(x)).addTo(layer);}
+    if(major&&x<D-ns.step*every*0.5&&!vpts.some(v=>v.distanceTo(p)<52))mLabel(map.containerPointToLatLng(L.point(p.x+nx*side*22,p.y+ny*side*22)),ns.fmt(x)).addTo(layer);}
   return {line,D};}
 function drawMeasure(A,B){
   const db=distBrg(A,B),k=pairKey(A,B),los=state.los&&state.los[k],sig=losSig(A,B);
@@ -1259,13 +1261,59 @@ function drawMeasure(A,B){
   line.on('click',e=>{L.DomEvent.stop(e);suppressClickAt=Date.now();openLOS(A.id,B.id);});}
 let dragging=false;
 function partnersOf(id){return state.pairs.filter(([a,b])=>a===id||b===id).map(([a,b])=>a===id?b:a);}
+// ---- groups of connected pins: chains get one measured path with running totals
+function groupsOf(byId){const adj=new Map();
+  for(const [a,b] of state.pairs){if(!byId[a]||!byId[b])continue;(adj.get(a)||adj.set(a,[]).get(a)).push(b);(adj.get(b)||adj.set(b,[]).get(b)).push(a);}
+  const seen=new Set(),out=[];
+  for(const id of adj.keys()){if(seen.has(id))continue;const nodes=[],st=[id];seen.add(id);
+    while(st.length){const x=st.pop();nodes.push(x);for(const y of adj.get(x))if(!seen.has(y)){seen.add(y);st.push(y);}}
+    const set=new Set(nodes),edges=state.pairs.filter(([a,b])=>set.has(a)&&set.has(b));
+    out.push({nodes,edges,adj,total:edges.reduce((s,[a,b])=>s+distBrg(byId[a],byId[b]).d,0)});}
+  return out;}
+const byLabel=(p,q)=>String(p.label||'').localeCompare(String(q.label||''),undefined,{numeric:true,sensitivity:'base'});
+function chainOrder(g,byId){ // ordered pin list if the group is a simple chain, else null
+  if(g.edges.length!==g.nodes.length-1||g.nodes.some(n=>g.adj.get(n).length>2))return null;
+  const ends=g.nodes.filter(n=>g.adj.get(n).length===1).map(n=>byId[n]).sort(byLabel);
+  const order=[ends[0].id],seen=new Set(order);
+  while(order.length<g.nodes.length){const nx=g.adj.get(order[order.length-1]).find(y=>!seen.has(y));if(!nx)break;order.push(nx);seen.add(nx);}
+  return order.map(id=>byId[id]);}
+function segTip(A,B){const d=distBrg(A,B),los=state.los&&state.los[pairKey(A,B)],ok=los&&los.sig===losSig(A,B);
+  return `${esc(A.label||'Pin')} → ${esc(B.label||'Pin')}<br>${fmtTotal(d.d)} · ${Math.round(d.b)}° ${card(d.b)}${ok?'<br>'+(los.blocked?'View blocked by terrain':'Clear view (terrain only)'):''}<br><i>Tap for line of sight</i>`;}
+function drawChain(pins){
+  const lls=pins.map(p=>L.latLng(p.lat,p.lng));let blocked=0,checked=0,cum=0;
+  for(let i=0;i<pins.length-1;i++){const A=pins[i],B=pins[i+1],los=state.los&&state.los[pairKey(A,B)];if(los&&los.sig===losSig(A,B)){checked++;if(los.blocked)blocked++;}}
+  const total=pins.slice(1).reduce((s,p,i)=>s+distBrg(pins[i],p).d,0);
+  const badge=checked?(blocked?` · <span class="blk">${blocked} view${blocked>1?'s':''} blocked</span>`:checked===pins.length-1?' · <span class="clr">all views clear</span>':''):'';
+  drawPath(lls,pins[0].color,pairLayer,`Total ${fmtTotal(total)}`+badge);
+  for(let i=1;i<pins.length-1;i++){cum+=distBrg(pins[i-1],pins[i]).d;mLabel(lls[i],fmtTotal(cum+0),'end').addTo(pairLayer);}
+  // invisible wide hit-lines so each segment can still be tapped for its line of sight
+  for(let i=0;i<pins.length-1;i++){const A=pins[i],B=pins[i+1];
+    const hit=L.polyline([lls[i],lls[i+1]],{color:A.color,opacity:0.001,weight:20}).addTo(pairLayer);
+    hit.bindTooltip(()=>segTip(A,B),{sticky:true});hit.on('click',e=>{L.DomEvent.stop(e);suppressClickAt=Date.now();openLOS(A.id,B.id);});}}
+// ---- auto-connect pins named like 1A, 1B, 1C (same number, consecutive letters)
+const SEQ=/^(.*\d)\s*([A-Za-z])$/;
+const seqKey=l=>{const m=String(l||'').trim().match(SEQ);return m?{prefix:m[1].trim().toUpperCase(),letter:m[2].toUpperCase()}:null;};
+function seqGroup(p){const k=seqKey(p.label);return k?state.pins.filter(q=>{const j=seqKey(q.label);return j&&j.prefix===k.prefix;}):[];}
+function autoLink(){const groups={},want=new Set(),added=[];state.noAuto=state.noAuto||[];
+  for(const p of state.pins){const k=seqKey(p.label);if(k)(groups[k.prefix]=groups[k.prefix]||[]).push([k.letter,p]);}
+  for(const list of Object.values(groups)){if(list.length<2)continue;list.sort((x,y)=>x[0].localeCompare(y[0]));
+    const color=list[0][1].color;for(const [,p] of list)p.color=color;
+    for(let i=0;i<list.length-1;i++){const k=[list[i][1].id,list[i+1][1].id].sort().join('|');if(!state.noAuto.includes(k))want.add(k);}}
+  state.pairs=state.pairs.filter(pr=>!pr[2]||want.has([pr[0],pr[1]].sort().join('|')));
+  for(const k of want){const [a,b]=k.split('|');if(!isPaired(a,b)){state.pairs.push([a,b,1]);added.push([a,b]);}}
+  return added;}
 function drawOverlays(){ // cones + measured lines (markers untouched, so dragging stays smooth)
   coneLayer.clearLayers();pairLayer.clearLayers();let dirty=false;
   const byId=Object.fromEntries(state.pins.map(p=>[p.id,p]));
-  for(const p of state.pins){const mate=byId[partnersOf(p.id)[0]];
-    if(mate&&!p.manual){const h=Math.round(distBrg(p,mate).b);if(h!==p.head||!p.spread){p.head=h;if(!p.spread)p.spread=lastSpread;dirty=true;}}}   // paired pins face each other
+  for(const p of state.pins){const hand=state.pairs.find(pr=>!pr[2]&&(pr[0]===p.id||pr[1]===p.id)),mate=byId[hand?(hand[0]===p.id?hand[1]:hand[0]):partnersOf(p.id)[0]];
+    if(mate&&!p.manual&&(hand||p.spread)){const h=Math.round(distBrg(p,mate).b);if(h!==p.head||!p.spread){p.head=h;if(!p.spread)p.spread=lastSpread;dirty=true;}}}   // paired pins face each other
   if(dirty&&!dragging)save();
-  for(const [a,b] of state.pairs)drawMeasure(byId[a],byId[b]);
+  for(const g of groupsOf(byId)){
+    if(g.edges.length===1){drawMeasure(byId[g.edges[0][0]],byId[g.edges[0][1]]);continue;}
+    const chain=chainOrder(g,byId);if(chain){drawChain(chain);continue;}
+    for(const [a,b] of g.edges)drawMeasure(byId[a],byId[b]);                       // branching group: each line, plus the group total
+    const ps=g.nodes.map(id=>byId[id]),c=[ps.reduce((s,p)=>s+p.lat,0)/ps.length,ps.reduce((s,p)=>s+p.lng,0)/ps.length];
+    mLabel(c,`Group total ${fmtTotal(g.total)}`,'tot gt').addTo(pairLayer);}
   if(state.pairs.length&&!dragging)scheduleLOS();
   for(const p of state.pins)if(p.spread>0)
     L.polygon(conePts(p.lat,p.lng,p.head,p.spread,p.len),{color:p.color,weight:2,fillColor:p.color,fillOpacity:.22,interactive:false}).addTo(coneLayer);
@@ -1319,8 +1367,12 @@ $('centerBtn').onclick=()=>{if(me)map.setView([me.lat,me.lng],Math.max(map.getZo
 // ---- add pins
 let lastColor=COLORS[4][1],lastSpread=60,suppressClickAt=0;
 function addPin(lat,lng,o={}){const n=state.pins.length+1;
-  const p={id:uid(),lat,lng,label:'Pin '+n,color:lastColor,head:0,spread:0,len:100,t:Date.now(),...o};
-  state.pins.push(p);state.track=p.id;save();render();openEdit(p.id);fillElev(p);toast(p.spread?'Pin placed · facing '+Math.round(p.head)+'° '+card(p.head):'Pin placed');}
+  let label='Pin '+n,color=lastColor;const prev=state.pins.slice().sort((a,b)=>(b.t||0)-(a.t||0))[0],k=prev&&seqKey(prev.label);
+  if(k&&k.letter<'Z'){const used=new Set(seqGroup(prev).map(q=>seqKey(q.label).letter));let L2=String.fromCharCode(k.letter.charCodeAt(0)+1);
+    while(used.has(L2)&&L2<'Z')L2=String.fromCharCode(L2.charCodeAt(0)+1);
+    if(!used.has(L2)){const m=String(prev.label).trim().match(SEQ);label=m[1]+(/\s$/.test(String(prev.label).trim().slice(0,-1))?' ':'')+(m[2]===m[2].toLowerCase()?L2.toLowerCase():L2);color=prev.color;}}
+  const p={id:uid(),lat,lng,label,color,head:0,spread:0,len:100,t:Date.now(),...o};
+  state.pins.push(p);state.track=p.id;const linked=autoLink();save();render();openEdit(p.id);fillElev(p);if(linked.length){setTimeout(()=>toast(`${p.label} placed and connected`),50);}toast(p.spread?'Pin placed · facing '+Math.round(p.head)+'° '+card(p.head):'Pin placed');}
 $('dropBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');addPin(me.lat,me.lng,{src:'gps',acc:Math.round(me.acc)});};
 
 // ---- press & hold to place; keep holding and drag to aim/stretch the cone; release to drop
@@ -1566,7 +1618,8 @@ function fillEdit(fromTip){const p=cur();if(!p)return;$('trackBtn').textContent=
     return `<button class="pp${on?' on':''}" data-q="${q.id}" style="border-color:${on?p.color:''}">${on?'✓ ':''}${esc(q.label||'Pin')}</button>`;}).join('')
     :'<span class="small">No other pins are this color yet.</span>';
   $('ePairWrap').style.display=mates.length||$('edit').classList.contains('more')?'':'none';
-  $('eQuick').textContent=(p.elev!=null?`Elevation ${fmtElev(p.elev)}. `:'')+(p.spread?`Facing ${Math.round(p.head)}° ${card(p.head)} · ${fmtTotal(p.len)}${partnersOf(p.id).length&&!p.manual?' (toward its connected pin)':''}. Drag the round handle at the cone tip to re-aim.`:'No cone yet. Drag the round handle on the map to aim one.');
+  const gr=groupsOf(Object.fromEntries(state.pins.map(q=>[q.id,q]))).find(g=>g.nodes.includes(p.id));
+  $('eQuick').textContent=(gr&&gr.edges.length>1?`Connected group: ${gr.nodes.length} pins, ${gr.edges.length} segments, total ${fmtTotal(gr.total)}. `:'')+(p.elev!=null?`Elevation ${fmtElev(p.elev)}. `:'')+(p.spread?`Facing ${Math.round(p.head)}° ${card(p.head)} · ${fmtTotal(p.len)}${partnersOf(p.id).length&&!p.manual?' (toward its connected pin)':''}. Drag the round handle at the cone tip to re-aim.`:'No cone yet. Drag the round handle on the map to aim one.');
   fillCoords(p);}
 function openEdit(id){if(aiming)stopAim(true);$('aimMsg').style.display='none';editId=id;$('eLabel').value=cur().label||'';$('edit').classList.remove('more');$('moreBtn').textContent='More options';fillEdit();openSheet('edit');keepPinVisible();}
 function keepPinVisible(){requestAnimationFrame(()=>{const p=cur();if(!p)return;
@@ -1581,14 +1634,19 @@ $('moreBtn').onclick=()=>{const m=$('edit').classList.toggle('more');$('moreBtn'
 $('edit').addEventListener('pointerdown',e=>{if(e.target.matches('input[type=range]'))$('edit').classList.add('peek');});
 addEventListener('pointerup',()=>$('edit').classList.remove('peek'));addEventListener('pointercancel',()=>$('edit').classList.remove('peek'));
 const isPaired=(a,b)=>state.pairs.some(([x,y])=>(x===a&&y===b)||(x===b&&y===a));
-$('eLabel').oninput=e=>{const p=cur();p.label=e.target.value;$('eTitle').textContent=p.label||'Pin';save();render();};
+$('eLabel').oninput=e=>{const p=cur();p.label=e.target.value;$('eTitle').textContent=p.label||'Pin';
+  clearTimeout(window._alT);window._alT=setTimeout(()=>{const before=p.color,added=autoLink();save();render();fillEdit(true);$('eDot').style.background=p.color;
+    if(added.length){const other=added.map(([a,b])=>state.pins.find(q=>q.id===(a===p.id?b:a))).filter(Boolean).map(q=>q.label).join(' and ');toast(`Connected ${p.label} to ${other}${before!==p.color?' (color matched)':''}`);}},350);
+  save();render();};
 $('eColors').onclick=e=>{const c=e.target.dataset.c;if(!c)return;const p=cur();
   const lost=state.pairs.some(([a,b])=>a===p.id||b===p.id);
+  const grp=seqGroup(p);if(grp.length>1){grp.forEach(q=>q.color=c);lastColor=c;save();render();fillEdit();return toast(`Color changed for all ${grp.length} pins in ${seqKey(p.label).prefix}`);}
   p.color=c;lastColor=c;save();render();fillEdit();if(lost)toast('Lines removed – paired pins must share a color');};
 const upd=(k,el)=>el.oninput=e=>{const p=cur();p[k]=+e.target.value;if(k==='head'&&partnersOf(p.id).length)p.manual=true;save();render();fillEdit();};
 upd('head',$('eHead'));upd('spread',$('eSpread'));upd('len',$('eLen'));
 $('ePairs').onclick=e=>{const q=e.target.closest('[data-q]');if(!q)return;const a=editId,b=q.dataset.q;
-  if(isPaired(a,b))state.pairs=state.pairs.filter(([x,y])=>!((x===a&&y===b)||(x===b&&y===a)));else{state.pairs.push([a,b]);for(const id of [a,b]){const q=state.pins.find(x=>x.id===id);q.manual=false;if(!q.spread)q.spread=lastSpread;}}
+  const key=[a,b].sort().join('|');state.noAuto=state.noAuto||[];
+  if(isPaired(a,b)){state.pairs=state.pairs.filter(([x,y])=>!((x===a&&y===b)||(x===b&&y===a)));if(!state.noAuto.includes(key))state.noAuto.push(key);}else{state.noAuto=state.noAuto.filter(k=>k!==key);state.pairs.push([a,b]);for(const id of [a,b]){const q=state.pins.find(x=>x.id===id);q.manual=false;if(!q.spread)q.spread=lastSpread;}}
   save();render();fillEdit();};
 $('moveHereBtn').onclick=()=>{if(!me)return toast('Waiting for GPS…');const p=cur();p.lat=me.lat;p.lng=me.lng;p.src='gps';p.acc=Math.round(me.acc);delete p.moved;save();render();fillElev(p);fillCoords(p);toast('Moved to your location');};
 
@@ -1835,7 +1893,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.5.0";
+const APP_VERSION="1.6.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
@@ -1860,6 +1918,7 @@ $('updateNow').onclick=()=>{if(pendingUpdate)applyUpdate(pendingUpdate);};
 $('versionInfo').textContent=`Version ${APP_VERSION}`;
 if(!PREVIEW&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 setTimeout(()=>checkForUpdates(false),1500);  // quiet check each time the app opens
+if(autoLink().length)save();
 render();
 if(state.pins.length&&firstFix){map.fitBounds(L.latLngBounds(state.pins.map(p=>[p.lat,p.lng])).pad(.3));}
 }

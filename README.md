@@ -16,6 +16,10 @@ Allow location when asked. On iPhone, compass aiming asks for motion access the 
 - **Live distance**: after you place a pin, the bar at the top shows how far you are from it as you walk
   (and which way it is). Tap a pin → **Distance to me** to switch pins; ✕ stops it.
 - **Connected pins** face each other and get a measured line; tap the line for line of sight.
+- **Chains**: pins connected in a row (A–B–C…) show one measured path with the running distance at each
+  pin and the **Total** at the end. Branching groups show a group total.
+- **Auto-connect by name**: pins named with the same number and consecutive letters (1A, 1B, 1C…) connect
+  in order and share a color. After a pin named 1A, the next pin you drop is named 1B automatically.
 - **Ruler button** (or right-click → Measure distance): measure a multi-point path.
 - **Map**: background and layers. **Backdrop**: lay a screenshot under your pins.
 - **☰ → Share backup / Copy as text / Load text**: back up pins, or move them between phones or browsers.

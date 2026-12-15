@@ -1,4 +1,4 @@
 {
-  "version": "1.5.0",
-  "notes": "Live distance from a pin to you as you walk"
+  "version": "1.6.0",
+  "notes": "Chain totals across connected pins; pins named 1A, 1B, 1C connect automatically"
 }
