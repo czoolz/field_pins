@@ -801,7 +801,14 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 #hideBtn .slash{display:none}#hideBtn.on{background:#10232a;color:#fff}#hideBtn.on .slash{display:inline}
 .hbadge{position:absolute;top:3px;right:3px;min-width:16px;height:16px;border-radius:8px;background:#e5322d;color:#fff;font:700 10px/16px system-ui,sans-serif;padding:0 4px;display:none}
 #hideBtn.on .hbadge{display:block}
-#lItems .it.hid{opacity:.55}
+#lItems .it.hid .c,#lItems .it.hid .t,#lItems .set.hid .sh .c,#lItems .set.hid .sh .t{opacity:.5}
+#lItems .it{cursor:pointer}
+#lItems .set{border-bottom:1px solid var(--line)}
+#lItems .sh{display:flex;align-items:center;gap:12px;padding:10px 4px 4px}
+#lItems .sh .c{width:22px;height:22px;border-radius:50%;flex:none}#lItems .sh .t{flex:1;min-width:0}#lItems .sh .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lItems .it.sub{padding:8px 4px 8px 22px;border-bottom:0}#lItems .it.sub .c{width:14px;height:14px}
+#lItems .eye{flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:#0b5d63;background:rgba(11,93,99,.08)}
+#lItems .eye .sl{display:none}#lItems .eye.off{color:#fff;background:#10232a}#lItems .eye.off .sl{display:inline}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -1383,9 +1390,18 @@ function finalPins(){const byId=Object.fromEntries(state.pins.map(p=>[p.id,p])),
     const named=chain.every(p=>seqKey(p.label))&&new Set(chain.map(p=>seqKey(p.label).prefix)).size===1;
     if(chain.length>=3||named)out.add(chain[chain.length-1].id);}
   return out;}
-// ---- hide all pins: pins that existed when you tapped the eye are hidden; new ones stay visible
-const isHidden=p=>!!(state.hideAt&&(p.t||0)<=state.hideAt);
-const visPins=()=>state.hideAt?state.pins.filter(p=>!isHidden(p)):state.pins;
+// ---- hiding: each pin has its own hidden flag (p.off). The map eye hides/shows them all;
+// the eyes in the ☰ list hide/show one set (a connected series, or a single pin). New pins always show.
+function migrateHide(){if(state.hideAt){for(const p of state.pins)if((p.t||0)<=state.hideAt)p.off=true;delete state.hideAt;}}
+const isHidden=p=>!!p.off;
+const anyHidden=()=>state.pins.some(isHidden);
+const visPins=()=>anyHidden()?state.pins.filter(p=>!p.off):state.pins;
+function pinSets(){ // [{pins:[...in order], key}] — connected groups first by label, then single pins
+  const byId=Object.fromEntries(state.pins.map(p=>[p.id,p])),inG=new Set(),out=[];
+  for(const g of groupsOf(byId)){const ord=chainOrder(g,byId)||g.nodes.map(id=>byId[id]).sort(byLabel);
+    ord.forEach(p=>inG.add(p.id));out.push({pins:ord,total:g.total});}
+  for(const p of state.pins)if(!inG.has(p.id))out.push({pins:[p]});
+  out.sort((a,b)=>byLabel(a.pins[0],b.pins[0]));return out;}
 function drawOverlays(){ // cones + measured lines (markers untouched, so dragging stays smooth)
   coneLayer.clearLayers();pairLayer.clearLayers();clearTicks(pairLayer);let dirty=false;
   const vis=visPins(),byId=Object.fromEntries(vis.map(p=>[p.id,p]));
@@ -1411,7 +1427,7 @@ map.attributionControl.getContainer().addEventListener('click',e=>{if(e.target.t
 function conePts(lat,lng,head,spread,len){const pts=[[lat,lng]],s=head-spread/2,steps=Math.max(2,Math.ceil(spread/4));
   for(let i=0;i<=steps;i++)pts.push(dest(lat,lng,s+spread*i/steps,len));return pts;}
 function render(){
-  pinLayer.clearLayers();try{hideUI();}catch(e){}
+  migrateHide();pinLayer.clearLayers();try{hideUI();}catch(e){}
   // drop pairs whose pins no longer exist or no longer share a color
   const byId=Object.fromEntries(state.pins.map(p=>[p.id,p]));
   state.pairs=state.pairs.filter(([a,b])=>byId[a]&&byId[b]&&byId[a].color===byId[b].color);
@@ -1698,14 +1714,17 @@ $('ringBtn').onclick=()=>{const p=cur();if(!p)return;p.rings=!p.rings;save();dra
 function keepRingsVisible(p){const r=map.latLngToContainerPoint(dest(p.lat,p.lng,90,33*0.3048)).distanceTo(map.latLngToContainerPoint([p.lat,p.lng]));
   if(r<80)map.setView([p.lat,p.lng],Math.max(map.getZoom(),20),{animate:false});keepPinVisible();}
 
-function hideUI(){const n=state.hideAt?state.pins.filter(isHidden).length:0,b=$('hideBtn');
-  b.classList.toggle('on',!!state.hideAt);$('hideBadge').textContent=n>99?'99+':n;
-  b.setAttribute('aria-label',state.hideAt?`Show all pins (${n} hidden)`:'Hide all pins');b.title=b.getAttribute('aria-label');}
+function hideUI(){const n=state.pins.filter(isHidden).length,b=$('hideBtn');
+  b.classList.toggle('on',n>0);$('hideBadge').textContent=n>99?'99+':n;
+  b.setAttribute('aria-label',n?`Show all pins (${n} hidden)`:'Hide all pins');b.title=b.getAttribute('aria-label');}
 function setHidden(on){const n=state.pins.length;
-  if(on){closeSheets();state.hideAt=Date.now();}else state.hideAt=null;
+  if(on)closeSheets();for(const p of state.pins){if(on)p.off=true;else delete p.off;}
   save();render();hideUI();
   toast(on?(n?`${n} pin${n>1?'s':''} hidden. New pins will show. Tap the eye to bring them back.`:'Pins hidden. New pins will show.'):'All pins showing');}
-$('hideBtn').onclick=()=>setHidden(!state.hideAt);
+$('hideBtn').onclick=()=>setHidden(!anyHidden());
+function setSetHidden(pins,on){for(const p of pins){if(on)p.off=true;else delete p.off;}
+  if(on&&pins.some(p=>p.id===state.track))state.track=null;
+  save();render();if($('list').classList.contains('open'))renderList();}
 $('trackBtn').onclick=()=>{const p=cur();if(!p)return;setTrack(state.track===p.id?null:p.id);if(state.track)toast(`Showing live distance from ${p.label||'this pin'} to you`);};
 
 // ---- editor
@@ -1834,13 +1853,27 @@ document.querySelectorAll('.aimbtn').forEach(b=>b.onclick=()=>aiming?stopAim():s
 
 
 // ---- list
+const EYE='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="sl" d="M3 3l18 18"/></svg>';
+let listSets=[];
 function renderList(){$('lCount').textContent=state.pins.length?`(${state.pins.length})`:'';
-  $('lItems').innerHTML=state.pins.length?state.pins.map(p=>{const n=state.pairs.filter(([a,b])=>a===p.id||b===p.id).length;
-    const dd=me?' · '+fmtD(distBrg(me,p).d)+' away':'';
-    return `<button class="it${isHidden(p)?' hid':''}" data-id="${p.id}"><span class="c" style="background:${p.color}"></span><span class="t"><b>${esc(p.label||'Pin')}${isHidden(p)?' <span class="small">(hidden)</span>':''}</b><span class="small">${p.spread?'facing '+Math.round(p.head)+'° '+card(p.head):'no cone'}${n?' · '+n+' line'+(n>1?'s':''):''}${dd}</span></span></button>`;}).join('')
-    :'<div class="empty">No pins yet. Tap “Drop pin here”.</div>';}
+  if(!state.pins.length){$('lItems').innerHTML='<div class="empty">No pins yet. Tap “Drop pin here”.</div>';return;}
+  listSets=pinSets();
+  const row=p=>{const n=state.pairs.filter(([a,b])=>a===p.id||b===p.id).length,dd=me?' · '+fmtD(distBrg(me,p).d)+' away':'';
+    return `<span class="c" style="background:${p.color}"></span><span class="t"><b>${esc(p.label||'Pin')}${isHidden(p)?' <span class="small">(hidden)</span>':''}</b><span class="small">${p.spread?'facing '+Math.round(p.head)+'° '+card(p.head):'no cone'}${n?' · '+n+' line'+(n>1?'s':''):''}${dd}</span></span>`;};
+  const eye=(i,off,name)=>`<button class="eye${off?' off':''}" data-set="${i}" aria-label="${off?'Show':'Hide'} ${esc(name)}" title="${off?'Show':'Hide'} ${esc(name)}">${EYE}</button>`;
+  $('lItems').innerHTML=listSets.map((st,i)=>{const ps=st.pins,off=ps.every(isHidden);
+    if(ps.length===1){const p=ps[0];return `<div class="it${off?' hid':''}" role="button" tabindex="0" data-id="${p.id}">${row(p)}${eye(i,off,p.label||'pin')}</div>`;}
+    const name=`${ps[0].label||'Pin'} – ${ps[ps.length-1].label||'Pin'}`;
+    return `<div class="set${off?' hid':''}"><div class="sh"><span class="c" style="background:${ps[0].color}"></span><span class="t"><b>${esc(name)}</b><span class="small">${ps.length} pins · ${fmtTotal(st.total)}${off?' · hidden':''}</span></span>${eye(i,off,name)}</div>`+
+      ps.map(p=>`<div class="it sub${isHidden(p)?' hid':''}" role="button" tabindex="0" data-id="${p.id}">${row(p)}</div>`).join('')+'</div>';}).join('');}
 $('listBtn').onclick=()=>{renderList();storageUI();openSheet('list');};
-$('lItems').onclick=e=>{const it=e.target.closest('[data-id]');if(!it)return;const p=state.pins.find(q=>q.id===it.dataset.id);if(isHidden(p))setHidden(false);map.setView([p.lat,p.lng],Math.max(map.getZoom(),17));openEdit(p.id);};
+$('lItems').onclick=e=>{const ey=e.target.closest('[data-set]');
+  if(ey){const st=listSets[+ey.dataset.set];if(!st)return;const on=!st.pins.every(isHidden);setSetHidden(st.pins,on);
+    const nm=st.pins.length>1?`${st.pins[0].label||'Pin'} – ${st.pins[st.pins.length-1].label||'Pin'}`:(st.pins[0].label||'Pin');toast(`${nm} ${on?'hidden':'showing'}`);return;}
+  const it=e.target.closest('[data-id]');if(!it)return;const p=state.pins.find(q=>q.id===it.dataset.id);
+  if(isHidden(p)){const st=listSets.find(x=>x.pins.includes(p));setSetHidden(st?st.pins:[p],false);}
+  map.setView([p.lat,p.lng],Math.max(map.getZoom(),17));openEdit(p.id);};
+$('lItems').onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('.it[data-id]'))e.target.click();};
 
 // ---- backup
 const dump=()=>JSON.stringify({app:'fieldpins',v:1,saved:new Date().toISOString(),...state},null,1);
@@ -2006,7 +2039,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.12.0";
+const APP_VERSION="1.13.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
