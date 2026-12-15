@@ -1,4 +1,4 @@
 {
-  "version": "1.6.0",
-  "notes": "Chain totals across connected pins; pins named 1A, 1B, 1C connect automatically"
+  "version": "1.7.0",
+  "notes": "Elevation difference on lines, chains and live distance"
 }

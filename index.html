@@ -785,11 +785,12 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 .aimmsg .diag{margin-top:8px;font:12px/1.4 ui-monospace,monospace;color:#5a4a00;word-break:break-word}
 .aimmsg{margin-top:8px;padding:10px 12px;border-radius:10px;background:rgba(255,246,214,.95)!important;color:#3d2f00!important;text-shadow:none!important;line-height:1.4}
 .trk{position:fixed;left:10px;right:72px;top:calc(env(safe-area-inset-top) + 58px);z-index:520;display:none;align-items:center;gap:8px;background:rgba(16,35,42,.92);color:#fff;border-radius:12px;padding:6px 6px 6px 12px;box-shadow:0 3px 12px rgba(0,0,0,.3);font-size:14px;cursor:pointer;font-variant-numeric:tabular-nums}
-.trk #trackTxt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trk b{font-size:16px}
+.trk #trackTxt{flex:1;min-width:0;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.trk b{font-size:16px}
 .tdot{width:10px;height:10px;border-radius:50%;flex:none;box-shadow:0 0 0 2px #fff}
 .trk button{width:36px;height:36px;border-radius:9px;background:rgba(255,255,255,.14);color:#fff;font-size:20px;line-height:1;flex:none}
 .upbar{top:calc(env(safe-area-inset-top) + 106px)!important}
 .ml.gt{background:rgba(16,35,42,.8);padding:2px 7px;border-radius:7px;text-shadow:none}
+.ml .elv{color:#ffe08a}.ml .elv.sm{font-size:11px;font-weight:600}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -801,7 +802,7 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 #eMore{display:none}#edit.more #eMore{display:block}
 .sw{width:34px;height:34px}
 .ml{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:600 11px system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;pointer-events:none}
-.ml.end{transform:translate(-50%,10px);font-size:12px}.ml.tot{font-weight:700}
+.ml.end{transform:translate(-50%,10px);font-size:12px;text-align:center;line-height:1.25}.ml.tot{font-weight:700}
 .chk{display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px}.chk input{width:22px;height:22px;accent-color:var(--accent)}
 
 </style>
@@ -1253,11 +1254,17 @@ function drawPath(lls,color,layer,endText){
     L.polyline(seg,{color:'#fff',weight:major?2:1.5,opacity:1,interactive:false}).addTo(layer);
     if(major&&x<D-ns.step*every*0.5&&!vpts.some(v=>v.distanceTo(p)<52))mLabel(map.containerPointToLatLng(L.point(p.x+nx*side*22,p.y+ny*side*22)),ns.fmt(x)).addTo(layer);}
   return {line,D};}
+// ---- elevation difference between pins (bare-earth elevation, feet internally)
+const hasElev=p=>p&&p.elev!=null&&p.elevAt===p.lat.toFixed(5)+','+p.lng.toFixed(5);
+const fmtDh=ft=>{const a=Math.abs(ft);if(a<0.5)return 'level';const v=units==='ft'?Math.round(a):Math.round(a*0.3048*10)/10;return `${ft>0?'↑':'↓'}${v} ${units==='ft'?'ft':'m'}`;};
+function dhInfo(A,B){if(!hasElev(A)||!hasElev(B))return null;const dh=B.elev-A.elev,d=distBrg(A,B).d,grade=d>0?dh*0.3048/d*100:0;return {dh,grade};}
+const gradeTxt=g=>`${g>0?'+':''}${Math.abs(g)<10?g.toFixed(1):Math.round(g)}% grade`;
 function drawMeasure(A,B){
   const db=distBrg(A,B),k=pairKey(A,B),los=state.los&&state.los[k],sig=losSig(A,B);
   const badge=los&&los.sig===sig?(los.blocked?' · <span class="blk">view blocked</span>':' · <span class="clr">clear view</span>'):'';
-  const {line}=drawPath([L.latLng(A.lat,A.lng),L.latLng(B.lat,B.lng)],A.color,pairLayer,fmtTotal(db.d)+badge);
-  line.bindTooltip(`${esc(A.label||'Pin')} ↔ ${esc(B.label||'Pin')}<br>${fmtTotal(db.d)} · ${Math.round(db.b)}° ${card(db.b)}<br><i>Tap for line of sight</i>`,{sticky:true});
+  const el=dhInfo(A,B);
+  const {line}=drawPath([L.latLng(A.lat,A.lng),L.latLng(B.lat,B.lng)],A.color,pairLayer,fmtTotal(db.d)+((el||badge)?'<br>':'')+[el?`<span class="elv">${fmtDh(el.dh)}</span>`:'',badge.replace(/^ · /,'')].filter(Boolean).join(' · '));
+  line.bindTooltip(`${esc(A.label||'Pin')} → ${esc(B.label||'Pin')}<br>${fmtTotal(db.d)} · ${Math.round(db.b)}° ${card(db.b)}${el?`<br>${esc(B.label||'Pin')} is ${fmtDh(el.dh)==='level'?'level with':fmtDh(el.dh).replace('↑','').replace('↓','')+(el.dh>0?' higher than':' lower than')} ${esc(A.label||'Pin')} · ${gradeTxt(el.grade)}`:''}<br><i>Tap for line of sight</i>`,{sticky:true});
   line.on('click',e=>{L.DomEvent.stop(e);suppressClickAt=Date.now();openLOS(A.id,B.id);});}
 let dragging=false;
 function partnersOf(id){return state.pairs.filter(([a,b])=>a===id||b===id).map(([a,b])=>a===id?b:a);}
@@ -1278,14 +1285,20 @@ function chainOrder(g,byId){ // ordered pin list if the group is a simple chain,
   while(order.length<g.nodes.length){const nx=g.adj.get(order[order.length-1]).find(y=>!seen.has(y));if(!nx)break;order.push(nx);seen.add(nx);}
   return order.map(id=>byId[id]);}
 function segTip(A,B){const d=distBrg(A,B),los=state.los&&state.los[pairKey(A,B)],ok=los&&los.sig===losSig(A,B);
-  return `${esc(A.label||'Pin')} → ${esc(B.label||'Pin')}<br>${fmtTotal(d.d)} · ${Math.round(d.b)}° ${card(d.b)}${ok?'<br>'+(los.blocked?'View blocked by terrain':'Clear view (terrain only)'):''}<br><i>Tap for line of sight</i>`;}
+  const el=dhInfo(A,B);
+  return `${esc(A.label||'Pin')} → ${esc(B.label||'Pin')}<br>${fmtTotal(d.d)} · ${Math.round(d.b)}° ${card(d.b)}${el?`<br>${fmtDh(el.dh)} · ${gradeTxt(el.grade)}`:''}${ok?'<br>'+(los.blocked?'View blocked by terrain':'Clear view (terrain only)'):''}<br><i>Tap for line of sight</i>`;}
 function drawChain(pins){
   const lls=pins.map(p=>L.latLng(p.lat,p.lng));let blocked=0,checked=0,cum=0;
   for(let i=0;i<pins.length-1;i++){const A=pins[i],B=pins[i+1],los=state.los&&state.los[pairKey(A,B)];if(los&&los.sig===losSig(A,B)){checked++;if(los.blocked)blocked++;}}
   const total=pins.slice(1).reduce((s,p,i)=>s+distBrg(pins[i],p).d,0);
   const badge=checked?(blocked?` · <span class="blk">${blocked} view${blocked>1?'s':''} blocked</span>`:checked===pins.length-1?' · <span class="clr">all views clear</span>':''):'';
-  drawPath(lls,pins[0].color,pairLayer,`Total ${fmtTotal(total)}`+badge);
-  for(let i=1;i<pins.length-1;i++){cum+=distBrg(pins[i-1],pins[i]).d;mLabel(lls[i],fmtTotal(cum+0),'end').addTo(pairLayer);}
+  let up=0,down=0,allEl=true;for(let i=0;i<pins.length-1;i++){const el=dhInfo(pins[i],pins[i+1]);if(!el){allEl=false;break;}if(el.dh>0)up+=el.dh;else down-=el.dh;}
+  const net=allEl?pins[pins.length-1].elev-pins[0].elev:null;
+  const elTxt=allEl?` · <span class="elv">net ${fmtDh(net)}</span>${up>=0.5&&down>=0.5?` <span class="elv sm">(${fmtDh(up)} / ${fmtDh(-down)})</span>`:''}`:'';
+  const extra=[elTxt.replace(/^ · /,''),badge.replace(/^ · /,'')].filter(Boolean).join(' · ');
+  drawPath(lls,pins[0].color,pairLayer,`Total ${fmtTotal(total)}`+(extra?'<br>'+extra:''));
+  for(let i=1;i<pins.length-1;i++){cum+=distBrg(pins[i-1],pins[i]).d;const el=dhInfo(pins[i-1],pins[i]);
+    mLabel(lls[i],fmtTotal(cum+0)+(el?`<br><span class="elv">${fmtDh(el.dh)}</span>`:''),'end').addTo(pairLayer);}
   // invisible wide hit-lines so each segment can still be tapped for its line of sight
   for(let i=0;i<pins.length-1;i++){const A=pins[i],B=pins[i+1];
     const hit=L.polyline([lls[i],lls[i+1]],{color:A.color,opacity:0.001,weight:20}).addTo(pairLayer);
@@ -1481,7 +1494,7 @@ async function runPool(items,n,fn){const out=new Array(items.length);let i=0;
   await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const j=i++;out[j]=await fn(items[j],j);}}));return out;}
 const fmtElev=ft=>units==='ft'?`${Math.round(ft).toLocaleString()} ft`:`${Math.round(ft*0.3048).toLocaleString()} m`;
 const fmtH=ft=>units==='ft'?`${+ft.toFixed(1)} ft`:`${+(ft*0.3048).toFixed(1)} m`;
-async function fillElev(p){if(!p)return;try{const e=await elevAt(p.lat,p.lng);if(Math.abs((p.elev||0)-e)>0.01||p.elevAt!==p.lat.toFixed(5)+','+p.lng.toFixed(5)){p.elev=e;p.elevAt=p.lat.toFixed(5)+','+p.lng.toFixed(5);save();if(editId===p.id)fillEdit(true);}}catch(e){}}
+async function fillElev(p){if(!p)return;try{const e=await elevAt(p.lat,p.lng);if(Math.abs((p.elev||0)-e)>0.01||p.elevAt!==p.lat.toFixed(5)+','+p.lng.toFixed(5)){p.elev=e;p.elevAt=p.lat.toFixed(5)+','+p.lng.toFixed(5);save();if(editId===p.id)fillEdit(true);clearTimeout(fillElev.t);fillElev.t=setTimeout(()=>{if(!dragging){drawOverlays();updateTrack();}},300);}}catch(e){}}
 const pairKey=(A,B)=>[A.id,B.id].sort().join('|');
 const losSig=(A,B)=>{const [P,Q]=A.id<B.id?[A,B]:[B,A];return [P.lat.toFixed(6),P.lng.toFixed(6),Q.lat.toFixed(6),Q.lng.toFixed(6),P.eye??6,Q.eye??6].join(',');};
 async function profile(A,B){const db=distBrg(A,B),n=Math.max(16,Math.min(80,Math.round(db.d/8)));
@@ -1589,8 +1602,13 @@ function updateTrack(){try{
   if(d.d>0.5){
     L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:'#fff',weight:5,opacity:.65,interactive:false}).addTo(tl);
     L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:p.color,weight:2.5,dashArray:'2 7',lineCap:'round',interactive:false}).addTo(tl);
-    if(map.latLngToContainerPoint([p.lat,p.lng]).distanceTo(map.latLngToContainerPoint([me.lat,me.lng]))>130)mLabel([(p.lat+me.lat)/2,(p.lng+me.lng)/2],fmtLive(d.d),'tot').addTo(tl);}
-  $('trackTxt').innerHTML=`<b>${fmtLive(d.d)}</b> to ${esc(p.label||'Pin')}${d.d>1?` · it’s ${card(back.b)} of you`:''}${me.acc>12?` · GPS ±${Math.round(units==='ft'?me.acc/0.3048:me.acc)} ${units==='ft'?'ft':'m'}`:''}`;
+    const midPt=map.latLngToContainerPoint([(p.lat+me.lat)/2,(p.lng+me.lng)/2]);
+    if(map.latLngToContainerPoint([p.lat,p.lng]).distanceTo(map.latLngToContainerPoint([me.lat,me.lng]))>130&&!state.pins.some(q=>map.latLngToContainerPoint([q.lat,q.lng]).distanceTo(midPt)<55))mLabel([(p.lat+me.lat)/2,(p.lng+me.lng)/2],fmtLive(d.d),'tot').addTo(tl);}
+  if(!updateTrack.mePt||distBrg(updateTrack.mePt,me).d>12){const at={lat:me.lat,lng:me.lng};updateTrack.mePt=at;
+    elevAt(me.lat,me.lng).then(v=>{if(updateTrack.mePt===at){updateTrack.meElev=v;updateTrack();}}).catch(()=>{});}
+  const rel=hasElev(p)&&updateTrack.meElev!=null?p.elev-updateTrack.meElev:null;
+  const relTxt=rel==null?'':Math.abs(rel)<0.5?', level with you':`, ${units==='ft'?Math.round(Math.abs(rel))+' ft':(Math.abs(rel)*0.3048).toFixed(1)+' m'} ${rel>0?'higher':'lower'}`;
+  $('trackTxt').innerHTML=`<b>${fmtLive(d.d)}</b> to ${esc(p.label||'Pin')}${d.d>1?` · it’s ${card(back.b)} of you${relTxt}`:''}${me.acc>12?` · GPS ±${Math.round(units==='ft'?me.acc/0.3048:me.acc)} ${units==='ft'?'ft':'m'}`:''}`;
   if(editId===p.id)$('trackBtn').textContent='Stop distance';
 }catch(e){}}
 function setTrack(id){state.track=id;save();updateTrack();if(cur())$('trackBtn').textContent=state.track===cur().id?'Stop distance':'Distance to me';}
@@ -1619,7 +1637,7 @@ function fillEdit(fromTip){const p=cur();if(!p)return;$('trackBtn').textContent=
     :'<span class="small">No other pins are this color yet.</span>';
   $('ePairWrap').style.display=mates.length||$('edit').classList.contains('more')?'':'none';
   const gr=groupsOf(Object.fromEntries(state.pins.map(q=>[q.id,q]))).find(g=>g.nodes.includes(p.id));
-  $('eQuick').textContent=(gr&&gr.edges.length>1?`Connected group: ${gr.nodes.length} pins, ${gr.edges.length} segments, total ${fmtTotal(gr.total)}. `:'')+(p.elev!=null?`Elevation ${fmtElev(p.elev)}. `:'')+(p.spread?`Facing ${Math.round(p.head)}° ${card(p.head)} · ${fmtTotal(p.len)}${partnersOf(p.id).length&&!p.manual?' (toward its connected pin)':''}. Drag the round handle at the cone tip to re-aim.`:'No cone yet. Drag the round handle on the map to aim one.');
+  $('eQuick').textContent=(gr&&gr.edges.length>1?`Connected group: ${gr.nodes.length} pins, ${gr.edges.length} segments, total ${fmtTotal(gr.total)}${(()=>{const ps=gr.nodes.map(id=>state.pins.find(q=>q.id===id));if(!ps.every(hasElev))return '';const es=ps.map(q=>q.elev);return `, elevation range ${fmtElev(Math.min(...es))}–${fmtElev(Math.max(...es))}`;})()}. `:'')+(p.elev!=null?`Elevation ${fmtElev(p.elev)}. `:'')+(p.spread?`Facing ${Math.round(p.head)}° ${card(p.head)} · ${fmtTotal(p.len)}${partnersOf(p.id).length&&!p.manual?' (toward its connected pin)':''}. Drag the round handle at the cone tip to re-aim.`:'No cone yet. Drag the round handle on the map to aim one.');
   fillCoords(p);}
 function openEdit(id){if(aiming)stopAim(true);$('aimMsg').style.display='none';editId=id;$('eLabel').value=cur().label||'';$('edit').classList.remove('more');$('moreBtn').textContent='More options';fillEdit();openSheet('edit');keepPinVisible();}
 function keepPinVisible(){requestAnimationFrame(()=>{const p=cur();if(!p)return;
@@ -1893,7 +1911,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.6.0";
+const APP_VERSION="1.7.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
@@ -1920,6 +1938,7 @@ if(!PREVIEW&&'serviceWorker' in navigator&&(location.protocol==='https:'||locati
 setTimeout(()=>checkForUpdates(false),1500);  // quiet check each time the app opens
 if(autoLink().length)save();
 render();
+setTimeout(()=>{if(PREVIEW)return;const need=state.pins.filter(p=>!hasElev(p));runPool(need,3,p=>fillElev(p));},2000);
 if(state.pins.length&&firstFix){map.fitBounds(L.latLngBounds(state.pins.map(p=>[p.lat,p.lng])).pad(.3));}
 }
 </script>

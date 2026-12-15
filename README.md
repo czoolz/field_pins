@@ -20,6 +20,8 @@ Allow location when asked. On iPhone, compass aiming asks for motion access the 
   pin and the **Total** at the end. Branching groups show a group total.
 - **Auto-connect by name**: pins named with the same number and consecutive letters (1A, 1B, 1C…) connect
   in order and share a color. After a pin named 1A, the next pin you drop is named 1B automatically.
+- **Elevation difference**: lines show the rise or drop between pins (↑12 ft), with the grade when tapped;
+  chains show the net change and total climb/descent; the live-distance bar says if the pin is higher or lower than you.
 - **Ruler button** (or right-click → Measure distance): measure a multi-point path.
 - **Map**: background and layers. **Backdrop**: lay a screenshot under your pins.
 - **☰ → Share backup / Copy as text / Load text**: back up pins, or move them between phones or browsers.
