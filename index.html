@@ -793,6 +793,9 @@ body.editing .bar,body.editing .leaflet-bottom{visibility:hidden}
 .ml .elv{color:#ffe08a}.ml .elv.sm{font-size:11px;font-weight:600}
 .ml.ring{font-size:10.5px;transform:translate(2px,-50%)}
 #ringBtn.on{background:rgba(11,93,99,.15)!important;color:#0b5d63;font-weight:700}
+.pill{position:absolute;transform:translate(-50%,-50%);background:rgba(20,24,22,.85);color:#fff;font:700 11.5px/1.35 system-ui,-apple-system,sans-serif;padding:1px 8px;border-radius:99px;border:1.5px solid;white-space:nowrap;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.3);font-variant-numeric:tabular-nums}
+.pill.below{transform:translate(-50%,12px)}.pill.tot{font-size:12px;padding:2px 9px}.pill .sm{font-weight:600;opacity:.85}
+.pill .blk{color:#ffb4ab}.pill.live{border-style:dashed}
 .blend{mix-blend-mode:multiply}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif;margin:10px 12px}.leaflet-popup-content hr{border:0;border-top:1px solid #e3e7e8;margin:8px 0}
 .opt.col{flex-direction:column;align-items:stretch;gap:0}
@@ -1237,16 +1240,16 @@ function fmtTotal(m){const ft=units==='ft';
   return m<1000?`${m.toFixed(m<100?2:1)} m`:`${(m/1000).toFixed(2)} km`;}
 const mLabel=(ll,html,cls)=>L.marker(ll,{interactive:false,keyboard:false,icon:L.divIcon({className:'',html:`<div class="ml ${cls||''}">${html}</div>`,iconSize:[0,0]})});
 // Google-style measured path: casing + line, ticks every "nice" step, labels, 0 at start and total at end
-function drawPath(lls,color,layer,endText){
+function drawPath(lls,color,layer,endText,opt={}){
   const segs=[];let D=0,PX=0;
   for(let i=0;i<lls.length-1;i++){const a=lls[i],b=lls[i+1],d=distBrg(a,b).d,pa=map.latLngToContainerPoint(a),pb=map.latLngToContainerPoint(b),px=pa.distanceTo(pb);
     segs.push({d,pa,pb,px,start:D});D+=d;PX+=px;}
   L.polyline(lls,{color:'#fff',weight:7,opacity:.9,lineCap:'round',lineJoin:'round',interactive:false}).addTo(layer);
   const line=L.polyline(lls,{color,weight:3.5,opacity:1,lineCap:'round',lineJoin:'round'}).addTo(layer);
-  if(lls.length>1){mLabel(lls[0],'0','end').addTo(layer);mLabel(lls[lls.length-1],endText||fmtTotal(D),'end tot').addTo(layer);}
+  if(lls.length>1&&!opt.noEnds){mLabel(lls[0],'0','end').addTo(layer);mLabel(lls[lls.length-1],endText||fmtTotal(D),'end tot').addTo(layer);}
   if(PX<40||!D)return {line,D};
   const pxPerM=PX/D,ns=niceStep(14/pxPerM),every=Math.max(1,Math.ceil(90/(ns.step*pxPerM)));
-  const vpts=lls.slice(1,-1).map(ll=>map.latLngToContainerPoint(ll)).concat(me&&state.track?[map.latLngToContainerPoint([me.lat,me.lng])]:[]);   // keep tick labels off pins
+  const vpts=lls.slice(1,-1).concat(opt.avoid||[]).map(ll=>map.latLngToContainerPoint(ll)).concat(me&&state.track?[map.latLngToContainerPoint([me.lat,me.lng])]:[]);   // keep tick labels off pins
   for(let i=1,x=ns.step;x<D-ns.step*0.3;i++,x+=ns.step){
     const s=segs.find(s=>x<=s.start+s.d)||segs[segs.length-1];if(!s.px)continue;
     const f=(x-s.start)/s.d,ux=(s.pb.x-s.pa.x)/s.px,uy=(s.pb.y-s.pa.y)/s.px,nx=-uy,ny=ux,side=ny<0?-1:1;
@@ -1258,15 +1261,24 @@ function drawPath(lls,color,layer,endText){
   return {line,D};}
 // ---- elevation difference between pins (bare-earth elevation, feet internally)
 const hasElev=p=>p&&p.elev!=null&&p.elevAt===p.lat.toFixed(5)+','+p.lng.toFixed(5);
-const fmtDh=ft=>{const a=Math.abs(ft);if(a<0.5)return 'level';const v=units==='ft'?Math.round(a):Math.round(a*0.3048*10)/10;return `${ft>0?'↑':'↓'}${v} ${units==='ft'?'ft':'m'}`;};
+const fmtDh=ft=>{const a=Math.abs(ft);if(a<0.5)return 'level';const v=units==='ft'?Math.round(a):Math.round(a*0.3048*10)/10;return `${ft>0?'↑':'↓'} ${v} ${units==='ft'?'ft':'m'}`;};
 function dhInfo(A,B){if(!hasElev(A)||!hasElev(B))return null;const dh=B.elev-A.elev,d=distBrg(A,B).d,grade=d>0?dh*0.3048/d*100:0;return {dh,grade};}
 const gradeTxt=g=>`${g>0?'+':''}${Math.abs(g)<10?g.toFixed(1):Math.round(g)}% grade`;
+// pill labels at the middle of each line, as in the Madison parks map: "371 ft · ↓ 5 ft"
+function pillLabel(ll,html,color,cls){return L.marker(ll,{interactive:false,keyboard:false,zIndexOffset:1500,
+  icon:L.divIcon({className:'',iconSize:[0,0],html:`<div class="pill${cls?' '+cls:''}" style="border-color:${color}">${html}</div>`})});}
+function segPill(A,B){const d=distBrg(A,B).d,el=dhInfo(A,B),los=state.los&&state.los[pairKey(A,B)],bl=los&&los.sig===losSig(A,B)&&los.blocked;
+  return fmtLive(d)+(el?` · ${fmtDh(el.dh)}`:'')+(bl?' · <span class="blk">view blocked</span>':'');}
+function midLL(A,B){const m=L.latLng((A.lat+B.lat)/2,(A.lng+B.lng)/2);if(!map._loaded)return m;
+  const pa=map.latLngToContainerPoint([A.lat,A.lng]),pb=map.latLngToContainerPoint([B.lat,B.lng]),len=pa.distanceTo(pb);
+  if(len>=130||len<1)return m;                                  // short on screen: lift the pill off the line so it clears the pins
+  let nx=-(pb.y-pa.y)/len,ny=(pb.x-pa.x)/len;if(ny<0){nx=-nx;ny=-ny;}   // push downward: pin names sit above pins
+  const c=map.latLngToContainerPoint(m),k=Math.max(18,(130-len)/2.2);return map.containerPointToLatLng(L.point(c.x+nx*k,c.y+ny*k));}
 function drawMeasure(A,B){
-  const db=distBrg(A,B),k=pairKey(A,B),los=state.los&&state.los[k],sig=losSig(A,B);
-  const badge=los&&los.sig===sig?(los.blocked?' · <span class="blk">view blocked</span>':' · <span class="clr">clear view</span>'):'';
-  const el=dhInfo(A,B);
-  const {line}=drawPath([L.latLng(A.lat,A.lng),L.latLng(B.lat,B.lng)],A.color,pairLayer,fmtTotal(db.d)+((el||badge)?'<br>':'')+[el?`<span class="elv">${fmtDh(el.dh)}</span>`:'',badge.replace(/^ · /,'')].filter(Boolean).join(' · '));
-  line.bindTooltip(`${esc(A.label||'Pin')} → ${esc(B.label||'Pin')}<br>${fmtTotal(db.d)} · ${Math.round(db.b)}° ${card(db.b)}${el?`<br>${esc(B.label||'Pin')} is ${fmtDh(el.dh)==='level'?'level with':fmtDh(el.dh).replace('↑','').replace('↓','')+(el.dh>0?' higher than':' lower than')} ${esc(A.label||'Pin')} · ${gradeTxt(el.grade)}`:''}<br><i>Tap for line of sight</i>`,{sticky:true});
+  const db=distBrg(A,B),el=dhInfo(A,B),mid=midLL(A,B);
+  const {line}=drawPath([L.latLng(A.lat,A.lng),L.latLng(B.lat,B.lng)],A.color,pairLayer,'',{noEnds:true,avoid:[mid]});
+  pillLabel(mid,segPill(A,B),A.color).addTo(pairLayer);
+  line.bindTooltip(`${esc(A.label||'Pin')} → ${esc(B.label||'Pin')}<br>${fmtTotal(db.d)} · ${Math.round(db.b)}° ${card(db.b)}${el?`<br>${esc(B.label||'Pin')} is ${fmtDh(el.dh)==='level'?'level with':fmtDh(el.dh).replace(/[↑↓] /,'')+(el.dh>0?' higher than':' lower than')} ${esc(A.label||'Pin')} · ${gradeTxt(el.grade)}`:''}<br><i>Tap for line of sight</i>`,{sticky:true});
   line.on('click',e=>{L.DomEvent.stop(e);suppressClickAt=Date.now();openLOS(A.id,B.id);});}
 let dragging=false;
 function partnersOf(id){return state.pairs.filter(([a,b])=>a===id||b===id).map(([a,b])=>a===id?b:a);}
@@ -1297,10 +1309,11 @@ function drawChain(pins){
   let up=0,down=0,allEl=true;for(let i=0;i<pins.length-1;i++){const el=dhInfo(pins[i],pins[i+1]);if(!el){allEl=false;break;}if(el.dh>0)up+=el.dh;else down-=el.dh;}
   const net=allEl?pins[pins.length-1].elev-pins[0].elev:null;
   const elTxt=allEl?` · <span class="elv">net ${fmtDh(net)}</span>${up>=0.5&&down>=0.5?` <span class="elv sm">(${fmtDh(up)} / ${fmtDh(-down)})</span>`:''}`:'';
-  const extra=[elTxt.replace(/^ · /,''),badge.replace(/^ · /,'')].filter(Boolean).join(' · ');
-  drawPath(lls,pins[0].color,pairLayer,`Total ${fmtTotal(total)}`+(extra?'<br>'+extra:''));
-  for(let i=1;i<pins.length-1;i++){cum+=distBrg(pins[i-1],pins[i]).d;const el=dhInfo(pins[i-1],pins[i]);
-    mLabel(lls[i],fmtTotal(cum+0)+(el?`<br><span class="elv">${fmtDh(el.dh)}</span>`:''),'end').addTo(pairLayer);}
+  const mids=pins.slice(1).map((p,i)=>midLL(pins[i],p));
+  drawPath(lls,pins[0].color,pairLayer,'',{noEnds:true,avoid:mids});
+  for(let i=0;i<pins.length-1;i++)pillLabel(mids[i],segPill(pins[i],pins[i+1]),pins[0].color).addTo(pairLayer);
+  const tot=`Total ${fmtLive(total)}`+(allEl?` · net ${fmtDh(net)}`+(up>=0.5&&down>=0.5?` <span class="sm">(${fmtDh(up)} / ${fmtDh(-down)})</span>`:''):'')+(blocked?` · <span class="blk">${blocked} blocked</span>`:'');
+  pillLabel(lls[lls.length-1],tot,pins[0].color,'below tot').addTo(pairLayer);
   // invisible wide hit-lines so each segment can still be tapped for its line of sight
   for(let i=0;i<pins.length-1;i++){const A=pins[i],B=pins[i+1];
     const hit=L.polyline([lls[i],lls[i+1]],{color:A.color,opacity:0.001,weight:20}).addTo(pairLayer);
@@ -1619,7 +1632,7 @@ function updateTrack(){try{
     L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:'#fff',weight:5,opacity:.65,interactive:false}).addTo(tl);
     L.polyline([[p.lat,p.lng],[me.lat,me.lng]],{color:p.color,weight:2.5,dashArray:'2 7',lineCap:'round',interactive:false}).addTo(tl);
     const midPt=map.latLngToContainerPoint([(p.lat+me.lat)/2,(p.lng+me.lng)/2]);
-    if(map.latLngToContainerPoint([p.lat,p.lng]).distanceTo(map.latLngToContainerPoint([me.lat,me.lng]))>130&&!state.pins.some(q=>map.latLngToContainerPoint([q.lat,q.lng]).distanceTo(midPt)<55))mLabel([(p.lat+me.lat)/2,(p.lng+me.lng)/2],fmtLive(d.d),'tot').addTo(tl);}
+    if(map.latLngToContainerPoint([p.lat,p.lng]).distanceTo(map.latLngToContainerPoint([me.lat,me.lng]))>130&&!state.pins.some(q=>map.latLngToContainerPoint([q.lat,q.lng]).distanceTo(midPt)<55))pillLabel([(p.lat+me.lat)/2,(p.lng+me.lng)/2],fmtLive(d.d),p.color,'live').addTo(tl);}
   if(!updateTrack.mePt||distBrg(updateTrack.mePt,me).d>12){const at={lat:me.lat,lng:me.lng};updateTrack.mePt=at;
     elevAt(me.lat,me.lng).then(v=>{if(updateTrack.mePt===at){updateTrack.meElev=v;updateTrack();}}).catch(()=>{});}
   const rel=hasElev(p)&&updateTrack.meElev!=null?p.elev-updateTrack.meElev:null;
@@ -1932,7 +1945,7 @@ $('bnInput').onkeydown=e=>{if(e.key==='Enter')$('bnOk').click();};
 // ---- app install + updates (same scheme as Exercise Tracker)
 // version.json on the site says which version is newest. Updating clears the saved copy
 // of the app's files and reloads; pins (stored separately) are never touched.
-const APP_VERSION="1.8.0";
+const APP_VERSION="1.9.0";
 const isNewer=(a,b)=>{const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
   for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)>(pb[i]||0);return false;};
 async function latestVersion(){const r=await fetch(`version.json?t=${Date.now()}`,{cache:'no-store'});if(!r.ok)throw new Error('no version file');return r.json();}
